@@ -6,6 +6,7 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
+import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate } from "./wa.js";
 
 const MAX = 1_000_000;
 const MAX_CONTACTS = 200_000;
@@ -26,6 +27,39 @@ export class RosterStore extends DurableObject {
   async putItem(k, v) { await this.ctx.storage.put(k, v); }
   /** Sets (or, with null, removes) one entry of the object kept at k, in one step so two saves can't undo each other. */
   async patchItem(k, name, v) { const all = (await this.ctx.storage.get(k)) || {}; if (v === null) delete all[name]; else all[name] = v; await this.ctx.storage.put(k, all); }
+  /** WhatsApp reminders: works out the run's list, then sends it in batches (an alarm brings it back for the rest). */
+  async waRunNow(kind, opts = {}) {
+    const run = await waStart(this, this.env, kind, opts);
+    if (run.skippedRun) return { ok: false, why: run.skippedRun };
+    await this.waPump();
+    const cur = await this.getItem("waRun");
+    return { ok: true, total: run.pending.length, sent: cur.sent, failed: cur.failed, left: cur.pending.length, skipped: run.skipped.length };
+  }
+  async waPump() { const r = await waContinue(this, this.env); if (r.more) await this.ctx.storage.setAlarm(Date.now() + 60_000); }
+  async alarm() { await this.waPump(); }
+}
+
+/**
+ * /api/wa (admins): GET the reminders' settings, next runs and log; PUT { cfg } saves the settings.
+ * POST /api/wa/run { kind: "wed" | "sat" } sends that run now (anyone already sent is not sent again).
+ * POST /api/wa/test { to } sends one sample reminder to that number.
+ */
+async function handleWa(request, env, store, url) {
+  if (!(await whoIs(request, store, env)).lead) return new Response("Admins only", { status: 403 });
+  if (url.pathname === "/api/wa") return handleWaAdmin(request, store, env);
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+  let b; try { b = await request.json(); } catch { return json({ ok: false, error: "Bad JSON" }, 400); }
+  if (url.pathname === "/api/wa/run") {
+    if (b.kind !== "wed" && b.kind !== "sat") return json({ ok: false, error: "kind" }, 400);
+    return json(await store.waRunNow(b.kind, { by: "admin", force: true, day: runDay(b.kind, istDate()) }));
+  }
+  if (url.pathname === "/api/wa/test") {
+    const missing = waEnvReady(env); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
+    const to = waNumber(b.to); if (!to) return json({ ok: false, error: "That number doesn't look right." }, 400);
+    const r = await waSend(env, waBody(to, ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", (env.APP_URL || url.origin) + "/vol/sched"], env));
+    return json(r, r.ok ? 200 : 502);
+  }
+  return json({ ok: false }, 404);
 }
 
 const json = (body, status = 200) =>
@@ -354,9 +388,16 @@ export async function handleCal(request, store) {
 }
 
 export default {
+  /** Cloudflare's timer: Wednesday 08:00 and Saturday 19:30 India time send the WhatsApp reminders (wrangler.jsonc "triggers"). */
+  async scheduled(controller, env, ctx) {
+    const kind = WA_CRON[controller.cron]; if (!kind) return;
+    ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).waRunNow(kind, { by: "schedule" }).then((r) => { if (!r.ok) console.log("WhatsApp " + kind + " run not sent: " + r.why); }));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     const store = () => env.ROSTER.get(env.ROSTER.idFromName("hcc"));
+    if (url.pathname === "/api/wa/hook") return handleWaHook(request, store(), env);
+    if (url.pathname.startsWith("/api/wa")) return handleWa(request, env, store(), url);
     if (url.pathname.startsWith("/api/7shifts/")) {
       // 7shifts can create and publish shifts, so only admins (Nov 17).
       if (!(await whoIs(request, store(), env)).lead) return new Response("Admins only", { status: 403 });

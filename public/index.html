@@ -2352,7 +2352,7 @@ SCREENS.notifSettings = function(){ if (!on("notifchan") || S.view === "admin") 
   var body = '<div class="grp"><div class="row nch"><div></div><div class="h">Phone</div><div class="h">Email</div></div>'
     + kinds.map(function(k){ return '<div class="row nch"><div class="m"><div class="t">' + k[1] + '</div><div class="s">' + k[2] + '</div></div>'
       + ["ph","em"].map(function(ch){ return '<div style="text-align:center"><input type="checkbox" class="tog" aria-label="' + k[1] + ' by ' + (ch === "ph" ? "phone" : "email") + '" data-a="setting" data-k="' + k[0] + '_' + ch + '"' + (val(k[0], ch) ? ' checked' : '') + '></div>'; }).join("") + '</div>'; }).join("") + '</div>'
-    + '<div class="grp mt"><label class="row tap"><div class="m"><div class="t">Also on WhatsApp</div><div class="s">A copy of schedule messages</div></div><input type="checkbox" class="tog" data-a="setting" data-k="wa"' + (st.wa ? ' checked' : '') + '></label>'
+    + '<div class="grp mt"><label class="row tap"><div class="m"><div class="t">WhatsApp reminders</div><div class="s">Wednesday morning and Saturday night, before you serve</div></div><input type="checkbox" class="tog" data-a="setting" data-k="wa"' + (st.wa ? ' checked' : '') + '></label>'
     + '<label class="row tap"><div class="m"><div class="t">Calendar sync</div><div class="s">Your serves in your phone calendar</div></div><input type="checkbox" class="tog" data-a="setting" data-k="cal"' + (st.cal ? ' checked' : '') + '></label></div>'
     + '<p class="small" style="margin:8px 4px 0">Email goes to the address your leader has for you.</p>';
   return { head: header("Notifications"), body: body }; };
@@ -3867,7 +3867,7 @@ SCREENS["admin:dash"] = function(o){ var r = baseAdminDash27(o); if (!r || !r.bo
   var i = r.body.indexOf('<div class="lbl'); r.body = i > 0 ? r.body.slice(0, i) + card + r.body.slice(i) : r.body + card; return r; };
 /* the invite: a message with the link, ready to post in a WhatsApp group */
 function inviteText(){ return "You're invited to the HCC Roster app.\nSee when you're serving, ask for cover, and get reminders.\n\nJoin here: " + joinUrl()
-  + "\n\n1. Open the link and tap Sign up.\n2. Use Google, your email, or your phone number.\n3. Pick your name, or type it if it's not on the list.\nAn admin checks it once, then you're in."; }
+  + "\n\n1. Open the link and tap Sign up.\n2. Use Google, your email, or your phone number.\n3. Pick your name, or type it if it's not on the list.\nAn admin checks it once, then you're in.\n\nRoster also sends your serve reminders on WhatsApp. Reply STOP to any of them to stop."; }
 SCREENS.invite = function(){
   return { head: header("Invite people"), body: '<p class="small" style="margin:0 4px 10px">Post this in your WhatsApp groups. People sign up with Google, their email, or their phone number, then pick their name. You say yes once in Sign-in requests.</p>'
     + '<label class="fl" for="invMsg">Message</label><textarea class="field" id="invMsg" rows="9" style="min-height:220px">' + esc(inviteText()) + '</textarea>'
@@ -3882,6 +3882,56 @@ A.invCopy = function(d){ var txt = d.v === "link" ? joinUrl() : invMsg(), done =
 var baseAdminMore27 = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(o){ var r = baseAdminMore27(o); if (!r || !r.body) return r;
   r.body = r.body.replace('<div class="lbl">People</div><div class="grp">', '<div class="lbl">People</div><div class="grp">' + row("Invite people", "A link to post in your WhatsApp groups", "push", "invite")); return r; };
+
+/* ---------- WhatsApp reminders (Nov 30) ----------
+   Owner: "ok build the whatsapp api route". Roster sends each person who serves a WhatsApp message through the official
+   WhatsApp Cloud API: Wednesday 08:00 for Wednesday evening, Saturday 19:30 for Sunday morning and evening (src/wa.js).
+   Admins switch it on, choose which services each run covers, see who will get one and who won't and why, send a test,
+   and see what went out. Each person can turn theirs off in Notifications, or reply STOP. */
+ADMIN_ONLY.waAdmin = 1;
+var WAD = null, waBusy = false;
+function loadWa(force){ if ((WAD && !force) || waBusy || !isAdmin()) return; waBusy = true;
+  fetch("/api/wa", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ WAD = j || { error: true }; waBusy = false; render.same = true; render(); }, function(){ WAD = { error: true }; waBusy = false; render.same = true; render(); }); }
+var WA_RUNS = { wed: ["Wednesday", "8:00 AM"], sat: ["Saturday", "7:30 PM"] }, WA_WHY = { "no number": "No phone number saved", "number not usable": "Phone number doesn't look right", "turned off": "Turned WhatsApp reminders off", "replied STOP": "Replied STOP", "sent already": "Already sent", "over the limit of 150": "Over the limit" };
+function waChip(s){ var c = { read: "c-ok", delivered: "c-ok", sent: "c-acc", failed: "c-late" }[s] || "c-mut"; return '<span class="chip ' + c + '">' + esc(s.charAt(0).toUpperCase() + s.slice(1)) + '</span>'; }
+function waWhen(at){ if (!at) return ""; var d = new Date(at + 330 * 60000), iso = d.toISOString().slice(0, 10); return dShort(iso) + " " + fmtMins(d.getUTCHours() * 60 + d.getUTCMinutes()); }
+function waRunBlock(kind){ var r = WAD[kind], cfg = WAD.cfg, keys = Object.keys(SVC);
+  var head = '<div class="lbl">' + WA_RUNS[kind][0] + ' ' + WA_RUNS[kind][1] + '</div>'
+    + '<div class="pick">' + keys.map(function(k){ return '<button data-a="waSvc" data-v="' + kind + '" data-k="' + esc(k) + '" aria-pressed="' + (cfg[kind].indexOf(k) >= 0) + '">' + esc((SVC[k] && SVC[k].name) || k) + '</button>'; }).join("") + '</div>';
+  if (!cfg[kind].length) return head + '<p class="small" style="margin:6px 4px 0">No services picked, so this run sends nothing.</p>';
+  var who = r.items.length ? r.items.map(function(i){ return '<div class="row"><div class="m"><div class="t">' + esc(i.name) + '</div><div class="s">' + esc(i.serves.join(" · ")) + '</div></div></div>'; }).join("") : '<div class="row"><div class="m"><div class="s">No one to send to yet.</div></div></div>';
+  var skip = r.skipped.length ? '<div class="lbl sm">Not getting one</div><div class="grp">' + r.skipped.map(function(s){ return '<div class="row tap" data-a="push" data-s="person" data-id="' + esc(s.name) + '"><div class="m"><div class="t">' + esc(s.name) + '</div><div class="s">' + esc(WA_WHY[s.why] || s.why) + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div>' : '';
+  return head + '<p class="small" style="margin:8px 4px 6px">' + esc(dLong(r.day)) + ': ' + r.items.length + (r.items.length === 1 ? ' message' : ' messages') + '</p><div class="grp">' + who + '</div>' + skip
+    + '<div class="btns"><button class="btn sec" data-a="sheet" data-s="waRunNow" data-id="' + kind + '">Send ' + WA_RUNS[kind][0] + '\'s now</button></div>'; }
+SCREENS.waAdmin = function(){ loadWa(); var head = header("WhatsApp reminders");
+  if (!WAD) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (WAD.error) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="waReload">Try again</button></div>' };
+  var on = WAD.cfg.on, ready = !WAD.missing.length;
+  var body = (ready ? '' : '<div class="card" style="margin-bottom:12px"><div class="t">Not set up yet</div><p class="small" style="margin:4px 0 0">Roster needs the WhatsApp settings from Meta before it can send: ' + esc(WAD.missing.join(", ")) + '. They are added in Cloudflare, not here.</p></div>')
+    + (ready && !WAD.hook ? '<div class="card" style="margin-bottom:12px"><p class="small" style="margin:0">Delivery receipts and STOP replies are off until the webhook settings (WA_APP_SECRET, WA_VERIFY_TOKEN) are added.</p></div>' : '')
+    + '<div class="grp"><label class="row tap"><div class="m"><div class="t">Send reminders</div><div class="s">' + (on ? 'On' : 'Off') + ' · Wednesday 8:00 AM and Saturday 7:30 PM, India time</div></div><input type="checkbox" class="tog" data-a="waOn"' + (on ? ' checked' : '') + '></label></div>'
+    + '<p class="small" style="margin:6px 4px 0">Template: ' + esc(WAD.template) + '. Meta charges for each reminder (about ₹0.12). Each person can turn theirs off in Notifications, or reply STOP.</p>'
+    + waRunBlock("wed") + waRunBlock("sat")
+    + '<div class="lbl">Send a test</div><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="field" id="waTestTo" type="tel" inputmode="tel" placeholder="Your WhatsApp number" autocomplete="tel"><button class="btn sm soft" data-a="waTest">Send</button></div>';
+  if (WAD.run && WAD.run.pending && WAD.run.pending.length) body += '<div class="card mt"><div class="t">Sending now</div><p class="small" style="margin:4px 0 0">' + WAD.run.sent + ' sent, ' + WAD.run.pending.length + ' to go. The rest go out a minute apart.</p></div>';
+  if (WAD.runs.length) body += '<div class="lbl">Past runs</div><div class="grp">' + WAD.runs.map(function(r){ return '<div class="row"><div class="m"><div class="t">' + esc((WA_RUNS[r.kind] || [r.kind])[0]) + ' · ' + esc(waWhen(r.at)) + (r.by === "admin" ? ' · sent by hand' : '') + '</div><div class="s">' + r.sent + ' sent' + (r.failed ? ', ' + r.failed + ' failed' : '') + (r.skipped && r.skipped.length ? ', ' + r.skipped.length + ' skipped' : '') + '</div></div></div>'; }).join("") + '</div>';
+  if (WAD.recent.length) body += '<div class="lbl">Messages</div><div class="grp">' + WAD.recent.map(function(m){ return '<div class="row"><div class="m"><div class="t">' + esc(m.name) + '</div><div class="s">' + esc(waWhen(m.at)) + (m.status === "failed" && m.error ? ' · ' + esc(m.error) : '') + '</div></div>' + waChip(m.status) + '</div>'; }).join("") + '</div>';
+  if (WAD.optOut.length) body += '<div class="lbl">Replied STOP</div><div class="grp">' + WAD.optOut.map(function(o){ return '<div class="row"><div class="m"><div class="t">' + esc(o.name || ("+" + o.to)) + '</div><div class="s">They can reply START to get reminders again</div></div></div>'; }).join("") + '</div>';
+  return { head: head, body: body }; };
+function waSave(cfg){ return postJ("/api/wa", { cfg: cfg }, "PUT").then(function(x){ if (x.s === 200) { WAD = null; loadWa(true); } else toast("Couldn't save that. Try again."); }, function(){ toast("Couldn't reach Roster. Try again."); }); }
+A.waReload = function(){ WAD = null; loadWa(true); render(); };
+A.waOn = function(d, el){ if (!WAD || WAD.error) return; waSave({ on: !!el.checked }); toast(el.checked ? "Reminders are on." : "Reminders are off."); };
+A.waSvc = function(d){ if (!WAD || WAD.error) return; var l = WAD.cfg[d.v].slice(), i = l.indexOf(d.k); if (i >= 0) l.splice(i, 1); else l.push(d.k); var c = {}; c[d.v] = l; WAD.cfg[d.v] = l; render.same = true; render(); waSave(c); };
+A.waTest = function(){ var to = ((document.getElementById("waTestTo") || {}).value || "").trim(); if (!to) { toast("Type your WhatsApp number."); return; }
+  postJ("/api/wa/test", { to: to }).then(function(x){ toast(x.s === 200 ? "Sent. Check WhatsApp on that phone." : "Didn't send: " + ((x.j && (x.j.error || x.j.code)) || "error " + x.s)); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+SHEETS.waRunNow = function(o){ var r = WAD && WAD[o.id]; if (!r) return '';
+  return '<h4>Send ' + WA_RUNS[o.id][0] + '\'s reminders now?</h4><p class="s">Goes to ' + r.items.length + (r.items.length === 1 ? ' person' : ' people') + ' for ' + esc(dLong(r.day)) + ' who haven\'t had it yet. Anyone already sent it is skipped.</p><div class="btns"><button class="btn" data-a="waRun" data-id="' + o.id + '">Send now</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.waRun = function(d){ S.sheet = null; render.same = true; render();
+  postJ("/api/wa/run", { kind: d.id }).then(function(x){ var j = x.j || {}; toast(j.ok ? "Sending: " + j.sent + " sent" + (j.failed ? ", " + j.failed + " failed" : "") + (j.left ? ", " + j.left + " more in a minute" : "") + "." : "Not sent: " + (j.why || j.error || "error " + x.s)); WAD = null; loadWa(true); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+var baseAdminMore29 = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMore29(o); if (!r || !r.body || !isAdmin()) return r;
+  r.body = r.body.replace(row("Invite people", "A link to post in your WhatsApp groups", "push", "invite"), row("Invite people", "A link to post in your WhatsApp groups", "push", "invite") + row("WhatsApp reminders", "Wednesday and Saturday messages to who serves", "push", "waAdmin")); return r; };
 
 /* ---------- What you typed stays typed (Nov 18) ----------
    Every redraw rebuilds the screen from saved data. A "that phone number looks too short" message, a search box on

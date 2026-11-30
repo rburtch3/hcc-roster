@@ -1,0 +1,154 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { waNumber, waDue, waBody, waCfgOf, waStart, waContinue, handleWaHook, handleWaAdmin, istDate, runDay, WA_CRON } from "../src/wa.js";
+
+function mem(state) {
+  const items = {};
+  return { get: async () => ({ rev: 1, data: JSON.stringify(state) }), getItem: async (k) => items[k] ?? null, putItem: async (k, v) => { items[k] = JSON.parse(JSON.stringify(v)); }, items };
+}
+const ENV = { WA_TOKEN: "tok", WA_PHONE_ID: "123", WA_APP_SECRET: "sec", WA_VERIFY_TOKEN: "vt", APP_URL: "https://roster.test" };
+// Wednesday 2 Dec 2026, 08:00 in India
+const WED = Date.UTC(2026, 11, 2, 2, 30), SAT = Date.UTC(2026, 11, 5, 14, 0);
+const slot = (id, sid, person, team, role, status = "confirmed") => ({ id, sid, person, team, role, status });
+function roster() {
+  return {
+    cfg: { services: { "Wed PM": { name: "Wednesday Evening", call: "7:00 PM", time: "7:30 PM" }, "Sun AM": { name: "Sunday Morning", call: "9:30 AM", time: "10:00 AM" }, "Sun PM": { name: "Sunday Evening", call: "6:00 PM", time: "7:00 PM" } } },
+    services: [{ id: "w", date: "2026-12-02", svc: "Wed PM", published: true }, { id: "a", date: "2026-12-06", svc: "Sun AM", published: true }, { id: "p", date: "2026-12-06", svc: "Sun PM", published: true },
+      { id: "d", date: "2026-12-06", svc: "Sun PM", published: false }, { id: "c", date: "2026-12-05", svc: "Sat Cleanup", published: true }],
+    slots: [slot("1", "w", "Ann", "Worship", "Singer"), slot("2", "w", "Bo", "Media", "Camera"), slot("3", "w", "Cy", "Ushers", "Door", "declined"), slot("4", "w", null, "Ushers", "Door", "open"),
+      slot("5", "a", "Ann", "Worship", "Singer"), slot("6", "p", "Ann", "Worship", "Guitar"), slot("7", "d", "Bo", "Media", "Camera"), slot("8", "c", "Dee", "Cleanup", "Cleanup"), slot("9", "a", "Eve", "Kids", "Teacher")],
+    settingsBy: { Eve: { wa: false } },
+  };
+}
+const CONTACTS = { Ann: { phone: "098480 12345" }, Bo: { whatsapp: "+91 99887 76655", phone: "9000000000" }, Dee: { phone: "9000000001" }, Eve: { phone: "9000000002" } };
+
+test("phone numbers become WhatsApp numbers; anything else is refused", () => {
+  assert.equal(waNumber("98480 12345"), "919848012345");
+  assert.equal(waNumber("098480 12345"), "919848012345");
+  assert.equal(waNumber("+91 98480-12345"), "919848012345");
+  assert.equal(waNumber("919848012345"), "919848012345");
+  assert.equal(waNumber("+1 (650) 555-1234"), "16505551234");
+  assert.equal(waNumber("12345"), "");
+  assert.equal(waNumber("5848012345"), "");
+  assert.equal(waNumber(""), "");
+});
+
+test("the timer's two times are Wednesday 08:00 and Saturday 19:30 in India", () => {
+  assert.deepEqual(WA_CRON, { "30 2 * * 3": "wed", "0 14 * * 6": "sat" });
+  assert.equal(istDate(WED), "2026-12-02");
+  assert.equal(istDate(Date.UTC(2026, 11, 5, 18, 31)), "2026-12-06"); // Saturday 18:31 UTC is already Sunday in India
+  assert.deepEqual([runDay("wed", "2026-11-30"), runDay("wed", "2026-12-02"), runDay("sat", "2026-12-02"), runDay("sat", "2026-12-06")], ["2026-12-02", "2026-12-02", "2026-12-05", "2026-12-12"]);
+});
+
+test("an admin's send-now on a Monday sends the coming Wednesday's", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS);
+  const run = await waStart(s, ENV, "wed", { now: WED - 2 * 864e5, force: true, day: runDay("wed", "2026-11-30") });
+  assert.deepEqual(run.pending.map((i) => [i.name, i.params[1]]), [["Ann", "on Wednesday 2 Dec"], ["Bo", "on Wednesday 2 Dec"]]);
+});
+
+test("Wednesday run: who serves tonight, published only, not declined or open, no number skipped", () => {
+  const r = waDue(roster(), CONTACTS, waCfgOf({}), "wed", "2026-12-02", {}, {}, "https://roster.test");
+  assert.deepEqual(r.items.map((i) => [i.name, i.to]), [["Ann", "919848012345"], ["Bo", "919988776655"]]);
+  assert.deepEqual(r.items[0].params, ["Ann", "today (Wednesday 2 Dec)", "Wednesday Evening: Singer, Worship, arrive 7:00 PM, starts 7:30 PM", "https://roster.test/vol/sched"]);
+  assert.equal(r.skipped.length, 0);
+});
+
+test("Saturday run: one message per person for Sunday morning and evening; drafts, other services and switched-off people left out", () => {
+  const r = waDue(roster(), CONTACTS, waCfgOf({}), "sat", "2026-12-05", {}, {}, "");
+  assert.deepEqual(r.items.map((i) => i.name), ["Ann"]);
+  assert.equal(r.items[0].params[1], "tomorrow (Sunday 6 Dec)");
+  assert.equal(r.items[0].params[2], "Sunday Morning: Singer, Worship, arrive 9:30 AM, starts 10:00 AM; Sunday Evening: Guitar, Worship, arrive 6:00 PM, starts 7:00 PM");
+  assert.deepEqual(r.skipped.map((s) => [s.name, s.why]), [["Eve", "turned off"]]);
+  // Saturday Cleanup only when the admin adds it to the Saturday run
+  const c = waDue(roster(), CONTACTS, waCfgOf({ sat: ["Sat Cleanup", "Sun AM", "Sun PM"] }), "sat", "2026-12-05", {}, {}, "");
+  assert.deepEqual(c.items.map((i) => [i.name, i.params[1]]), [["Ann", "tomorrow (Sunday 6 Dec)"], ["Dee", "today (Saturday 5 Dec)"]]);
+});
+
+test("no number, an unusable number, STOP and already sent are skipped with a reason", () => {
+  const ct = { ...CONTACTS, Ann: {}, Bo: { phone: "12" } };
+  let r = waDue(roster(), ct, waCfgOf({}), "wed", "2026-12-02", {}, {}, "");
+  assert.deepEqual(r.skipped.map((s) => [s.name, s.why]), [["Ann", "no number"], ["Bo", "number not usable"]]);
+  r = waDue(roster(), CONTACTS, waCfgOf({}), "wed", "2026-12-02", { "wed:2026-12-02:Ann": { status: "delivered" }, "wed:2026-12-02:Bo": { status: "failed" } }, {}, "");
+  assert.deepEqual([r.items.map((i) => i.name), r.skipped.map((s) => s.why)], [["Bo"], ["sent already"]]);
+  r = waDue(roster(), CONTACTS, waCfgOf({}), "wed", "2026-12-02", {}, { "919988776655": { at: 1 } }, "");
+  assert.deepEqual(r.skipped.map((s) => [s.name, s.why]), [["Bo", "replied STOP"]]);
+});
+
+test("the Cloud API request is an approved template with flat text parameters", () => {
+  const b = waBody("919848012345", ["Ann", "today", "a\nb\tc   d"], ENV);
+  assert.equal(b.type, "template"); assert.equal(b.template.name, "serve_reminder"); assert.equal(b.template.language.code, "en");
+  assert.deepEqual(b.template.components[0].parameters.map((p) => p.text), ["Ann", "today", "a b c d"]);
+  assert.equal(waBody("1", [], { ...ENV, WA_TEMPLATE: "x", WA_LANG: "en_US" }).template.language.code, "en_US");
+});
+
+test("a run sends each person once, in batches, and never twice", async () => {
+  const st = roster(); for (let i = 0; i < 25; i++) st.slots.push(slot("x" + i, "w", "P" + i, "Kids", "Helper"));
+  const ct = { ...CONTACTS }; for (let i = 0; i < 25; i++) ct["P" + i] = { phone: "98480" + String(10000 + i) };
+  const s = mem(st); await s.putItem("contacts", ct);
+  const calls = []; const fetchFn = async (u, o) => { calls.push([u, JSON.parse(o.body)]); return new Response(JSON.stringify({ messages: [{ id: "wamid." + calls.length }] }), { status: 200 }); };
+  assert.deepEqual(await waStart(s, ENV, "wed", { now: WED }), { skippedRun: "off" });
+  await s.putItem("waCfg", { on: true });
+  assert.equal((await waStart(s, {}, "wed", { now: WED })).skippedRun, "not set up: WA_TOKEN, WA_PHONE_ID");
+  const run = await waStart(s, ENV, "wed", { now: WED }); assert.equal(run.pending.length, 27);
+  assert.equal((await waStart(s, ENV, "wed", { now: WED + 1000 })).skippedRun, "a run is still sending");
+  assert.deepEqual(await waContinue(s, ENV, { now: WED, fetchFn }), { more: true });
+  assert.equal(calls.length, 20);
+  assert.match(calls[0][0], /^https:\/\/graph\.facebook\.com\/v27\.0\/123\/messages$/);
+  assert.deepEqual(await waContinue(s, ENV, { now: WED, fetchFn }), { more: false });
+  assert.equal(calls.length, 27);
+  assert.equal(s.items.waRuns[0].sent, 27);
+  // a second run the same day sends nobody again
+  const again = await waStart(s, ENV, "wed", { now: WED + 3600e3 }); assert.equal(again.pending.length, 0);
+  assert.equal(again.skipped.filter((x) => x.why === "sent already").length, 27);
+});
+
+test("a failed send is logged with Meta's reason and tried again by the next run", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS); await s.putItem("waCfg", { on: true });
+  let n = 0; const fetchFn = async () => (++n === 1 ? new Response(JSON.stringify({ error: { code: 132001, message: "Template name does not exist in the translation" } }), { status: 404 }) : new Response(JSON.stringify({ messages: [{ id: "wamid.ok" + n }] }), { status: 200 }));
+  await waStart(s, ENV, "wed", { now: WED }); await waContinue(s, ENV, { now: WED, fetchFn });
+  assert.deepEqual([s.items.waLog["wed:2026-12-02:Ann"].status, s.items.waLog["wed:2026-12-02:Ann"].code], ["failed", 132001]);
+  assert.equal(s.items.waRuns[0].failed, 1);
+  const r = await waStart(s, ENV, "wed", { now: WED + 60e3 }); assert.deepEqual(r.pending.map((i) => i.name), ["Ann"]);
+});
+
+const sign = (body) => "sha256=" + createHmac("sha256", ENV.WA_APP_SECRET).update(body).digest("hex");
+const hook = (s, body, sig = sign(body), fetchFn) => handleWaHook(new Request("https://x/api/wa/hook", { method: "POST", body, headers: { "x-hub-signature-256": sig } }), s, ENV, fetchFn);
+
+test("Meta's webhook: the one-time check, and calls that aren't signed by Meta are refused", async () => {
+  const s = mem(roster());
+  const ok = await handleWaHook(new Request("https://x/api/wa/hook?hub.mode=subscribe&hub.verify_token=vt&hub.challenge=42"), s, ENV);
+  assert.equal(ok.status, 200); assert.equal(await ok.text(), "42");
+  assert.equal((await handleWaHook(new Request("https://x/api/wa/hook?hub.mode=subscribe&hub.verify_token=no&hub.challenge=42"), s, ENV)).status, 403);
+  assert.equal((await hook(s, "{}", "sha256=00")).status, 401);
+  assert.equal((await hook(s, "{}", "")).status, 401);
+});
+
+test("delivery receipts update the log, and STOP / START turn reminders off and on with a reply", async () => {
+  const s = mem(roster()); await s.putItem("waLog", { "wed:2026-12-02:Ann": { day: "2026-12-02", name: "Ann", status: "sent", id: "wamid.A", at: 1 } });
+  const v = (value) => JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value }] }] });
+  await hook(s, v({ statuses: [{ id: "wamid.A", status: "delivered" }] }));
+  await hook(s, v({ statuses: [{ id: "wamid.A", status: "sent" }] })); // late "sent" doesn't undo "delivered"
+  assert.equal(s.items.waLog["wed:2026-12-02:Ann"].status, "delivered");
+  await hook(s, v({ statuses: [{ id: "wamid.A", status: "failed", errors: [{ code: 131026, title: "Message undeliverable" }] }] }));
+  assert.deepEqual([s.items.waLog["wed:2026-12-02:Ann"].status, s.items.waLog["wed:2026-12-02:Ann"].code], ["failed", 131026]);
+  const sent = []; const fetchFn = async (u, o) => { sent.push(JSON.parse(o.body)); return new Response('{"messages":[{"id":"r"}]}', { status: 200 }); };
+  await hook(s, v({ messages: [{ from: "919848012345", id: "m1", type: "text", text: { body: "Stop" } }] }), undefined, fetchFn);
+  assert.ok(s.items.waOptOut["919848012345"]);
+  assert.equal(sent[0].type, "text"); assert.match(sent[0].text.body, /won't get Roster reminders/);
+  assert.equal(waDue(roster(), CONTACTS, waCfgOf({}), "wed", "2026-12-02", {}, s.items.waOptOut, "").skipped[0].why, "replied STOP");
+  await hook(s, v({ messages: [{ from: "919848012345", id: "m2", type: "text", text: { body: "start" } }] }), undefined, fetchFn);
+  assert.deepEqual(s.items.waOptOut, {});
+  await hook(s, v({ messages: [{ from: "919848012345", id: "m3", type: "text", text: { body: "Thanks, see you Sunday" } }] }), undefined, fetchFn);
+  assert.equal(sent.length, 2); // other messages get no automatic reply
+});
+
+test("the admin view shows what is missing, the next runs and who is skipped", async () => {
+  const s = mem(roster()); await s.putItem("contacts", { ...CONTACTS, Ann: {} });
+  const r = await (await handleWaAdmin(new Request("https://x/api/wa"), s, { WA_TOKEN: "t" }, { now: WED - 3 * 864e5 })).json();
+  assert.deepEqual(r.missing, ["WA_PHONE_ID"]); assert.equal(r.cfg.on, false);
+  assert.equal(r.wed.day, "2026-12-02"); assert.deepEqual(r.wed.items.map((i) => i.name), ["Bo"]); assert.deepEqual(r.wed.skipped, [{ name: "Ann", why: "no number" }]);
+  assert.equal(r.sat.day, "2026-12-05");
+  const put = await handleWaAdmin(new Request("https://x/api/wa", { method: "PUT", body: JSON.stringify({ cfg: { on: true, sat: ["Sun AM"] } }) }), s, ENV);
+  assert.deepEqual((await put.json()).cfg, { on: true, wed: ["Wed PM"], sat: ["Sun AM"], cap: 150 });
+});
