@@ -3818,7 +3818,8 @@ A.fillOk = function(d){ var x = slot(d.id), dr = FILL_PICK && FILL_PICK.id === d
    number by a texted code); then they pick their name, or type it with their teams, and an admin says yes once. */
 var JOINING = /[?&]join=1/.test(location.search);
 try { if (JOINING) sessionStorage.setItem("roster.join", "1"); else JOINING = sessionStorage.getItem("roster.join") === "1"; } catch (e) {}
-function joinUrl(){ return location.origin + "/join"; }
+/* the short church address is a redirect that keeps ?join=1 but drops paths (Dec 1), so the invite uses it that way */
+function joinUrl(){ return /workers\.dev$|hyderabadchristiancenter\.com$/.test(location.hostname) ? "https://roster.hyderabadchristiancenter.com/?join=1" : location.origin + "/join"; }
 var baseSignInScreen27 = signInScreen;
 signInScreen = function(){ var r = baseSignInScreen27(); if (!r || !r.body) return r;
   if (JOINING) { r.head = plainHead("Join"); r.body = r.body.replace(/<div class="card"><div class="t" style="font:600 17px\/22px var\(--font\)">HCC Roster<\/div>[\s\S]*?<\/button><\/div>/, '<div class="card"><div class="t" style="font:600 20px/26px var(--font)">Join the HCC Roster</div>'

@@ -74,7 +74,7 @@ When the Cloud API is set up too, the admin screen lets you choose which one sen
      - {{1}} `Ravi`
      - {{2}} `tomorrow (Sunday 6 Dec)`
      - {{3}} `Sunday Morning: Usher, Ushers, arrive 9:30 AM, starts 10:00 AM`
-     - {{4}} `https://hcc-roster.flat-glade-359b.workers.dev/vol/sched`
+     - {{4}} `https://roster.hyderabadchristiancenter.com`
    - Submit. Approval usually takes minutes to a day.
 6. Create a token that does not expire:
    1. Go to **Business settings > Users > System users > Add**, with role Admin.

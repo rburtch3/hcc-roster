@@ -25,6 +25,10 @@ function dayName(iso) { const d = new Date(iso + "T00:00:00Z"); return DOW[d.get
 
 /** The day a run is for: the next Wednesday (or Saturday) from today, today included. */
 export function runDay(kind, today) { const dow = kind === "sat" ? 6 : 3; let d = today; for (let i = 0; i < 7; i++) { if (new Date(d + "T00:00:00Z").getUTCDay() === dow) return d; d = addDays(d, 1); } return today; }
+/* Dec 1 (owner: an easier address). roster.hyderabadchristiancenter.com is a Hostinger redirect to the app's root, and it
+   drops paths, so links people get point at the root of the short address; the app opens on their own schedule. */
+export const SHORT_URL = "https://roster.hyderabadchristiancenter.com";
+export function appLink(appUrl) { return /workers\.dev|localhost|127\.0\.0\.1/.test(appUrl || "") || !appUrl ? (appUrl ? appUrl + "/vol/sched" : SHORT_URL) : appUrl; }
 /** A phone number as WhatsApp wants it: country code and digits, no +. India by default. "" when it isn't a number. */
 export function waNumber(raw) {
   const s = String(raw || "").trim(), d = s.replace(/\D/g, "");
@@ -104,7 +108,7 @@ export function waDue(state, contacts, cfg, kind, today, log = {}, appUrl = "", 
     const list = serves.map(({ x, s }) => { const t = times[s.svc] || {}; return flat((t.name || s.svc) + ": " + (x.role || "Serving") + ", " + (x.team || "") + (t.call ? ", arrive " + t.call : "") + (t.time && t.time !== t.call ? ", starts " + t.time : "")); });
     // "now" is the real date in India: a run sent early by an admin says "on Wednesday 2 Dec", not "today"
     const dates = [...new Set(serves.map(({ s }) => s.date))], when = whenText(dates, now);
-    const item = { key, name, to, dates, cutoff: cutoffOf(serves[0].s.date, (times[serves[0].s.svc] || {}).call), serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat((appUrl || "") + "/vol/sched")] };
+    const item = { key, name, to, dates, cutoff: cutoffOf(serves[0].s.date, (times[serves[0].s.svc] || {}).call), serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat(appLink(appUrl))] };
     if (why) skipped.push({ ...item, why }); else items.push(item);
   }
   for (const name of Object.keys(draft).sort()) if (!by[name]) skipped.push({ key: "", name, to: "", serves: [], params: [], why: "not published yet" });

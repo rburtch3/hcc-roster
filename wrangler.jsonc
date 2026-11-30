@@ -2,7 +2,7 @@
   "name": "hcc-roster",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
-  "vars": { "SEVENSHIFTS_COMPANY_ID": "444506", "SEVENSHIFTS_LOCATION_ID": "538073", "HUB_PROJECT_ID": "hcc-follow-up-72300", "APP_URL": "https://hcc-roster.flat-glade-359b.workers.dev" },
+  "vars": { "SEVENSHIFTS_COMPANY_ID": "444506", "SEVENSHIFTS_LOCATION_ID": "538073", "HUB_PROJECT_ID": "hcc-follow-up-72300", "APP_URL": "https://roster.hyderabadchristiancenter.com" },
   // WhatsApp reminders (src/wa.js): Wednesday 08:00 and Saturday 19:30 India time, written in UTC
   "triggers": { "crons": ["30 2 * * 3", "0 14 * * 6"] },
   "assets": { "directory": "./public", "binding": "ASSETS" },

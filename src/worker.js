@@ -6,7 +6,7 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
-import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate, waHookApply, waCfgPatch, waVia, waCfgOf, waText, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
+import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate, appLink, waHookApply, waCfgPatch, waVia, waCfgOf, waText, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
 
 const MAX = 1_000_000;
 const MAX_CONTACTS = 200_000;
@@ -76,7 +76,7 @@ async function handleWa(request, env, store, url) {
   }
   if (url.pathname === "/api/wa/test") {
     const to = waNumber(b.to); if (!to) return json({ ok: false, error: "That number doesn't look right." }, 400);
-    const sample = { params: ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", (env.APP_URL || url.origin) + "/vol/sched"], serves: ["Sunday Morning: Usher, Ushers, arrive 9:30 AM"] };
+    const sample = { params: ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", appLink(env.APP_URL || url.origin)], serves: ["Sunday Morning: Usher, Ushers, arrive 9:30 AM"] };
     const via = waVia(env, waCfgOf(await store.getItem("waCfg")));
     if (via === "bridge") { await store.waQueueTest(to, waText(sample)); return json({ ok: true, queued: true }); }
     const missing = waEnvReady(env); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
