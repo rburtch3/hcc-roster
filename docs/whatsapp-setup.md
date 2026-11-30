@@ -9,6 +9,41 @@ The code is in `src/wa.js`. The timer is under `triggers` in `wrangler.jsonc`. T
 
 Meta charges for each reminder: a "utility" template, about ₹0.12 each in India. Replies to people who message the number are free. Meta needs a card on file.
 
+## For testing: the Baileys bridge
+
+Until the Cloud API is set up, the reminders can go out from a spare WhatsApp number through `wa-bridge/bridge.js`. It uses [Baileys](https://baileys.wiki), an unofficial WhatsApp Web client. Roster works out who gets what and when; the bridge, running on a computer that stays on, collects the reminders and sends them one every 20 to 45 seconds.
+
+WhatsApp's terms don't allow unofficial clients and can ban the number. Use a spare number, never the church's main one.
+
+1. Make a long random token on your Mac:
+
+   ```
+   openssl rand -hex 24
+   ```
+
+2. In Cloudflare (**Workers & Pages > hcc-roster > Settings > Variables and Secrets**), add it as a **Secret** named `WA_BRIDGE_TOKEN`.
+3. On the computer, in the `wa-bridge` folder, create a file named `.env` with one line:
+
+   ```
+   WA_BRIDGE_TOKEN=<the same token>
+   ```
+
+4. Run:
+
+   ```
+   cd wa-bridge
+   npm install
+   node bridge.js
+   ```
+
+5. Scan the QR code with the spare phone: **WhatsApp > Settings > Linked devices > Link a device**.
+6. In Roster, open **More > WhatsApp reminders**. It shows "Baileys bridge (testing)" and "Running, WhatsApp connected".
+7. **Send a test** to your own number. Then switch **Send reminders** on.
+
+The bridge must be running at 08:00 on Wednesdays and 19:30 on Saturdays. Reminders wait for it if it is off, and are dropped once their service has passed. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
+
+When the Cloud API is set up too, the admin screen lets you choose which one sends.
+
 ## 1. The number
 
 1. Use a SIM that is **not** on WhatsApp.

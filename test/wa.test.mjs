@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { waNumber, waDue, waBody, waCfgOf, waStart, waContinue, handleWaHook, handleWaAdmin, istDate, runDay, WA_CRON, waHookApply, waCfgPatch } from "../src/wa.js";
+import { waNumber, waDue, waBody, waCfgOf, waStart, waContinue, handleWaHook, handleWaAdmin, istDate, runDay, WA_CRON, waHookApply, waCfgPatch, waVia, waText, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "../src/wa.js";
 
 function mem(state) {
   const items = {};
@@ -89,7 +89,7 @@ test("a run sends each person once, in batches, and never twice", async () => {
   const calls = []; const fetchFn = async (u, o) => { calls.push([u, JSON.parse(o.body)]); return new Response(JSON.stringify({ messages: [{ id: "wamid." + calls.length }] }), { status: 200 }); };
   assert.deepEqual(await waStart(s, ENV, "wed", { now: WED }), { skippedRun: "off" });
   await s.putItem("waCfg", { on: true });
-  assert.equal((await waStart(s, {}, "wed", { now: WED })).skippedRun, "not set up: WA_TOKEN, WA_PHONE_ID");
+  assert.equal((await waStart(s, {}, "wed", { now: WED })).skippedRun, "not set up: WA_BRIDGE_TOKEN (Baileys bridge) or WA_TOKEN and WA_PHONE_ID (Cloud API)");
   const run = await waStart(s, ENV, "wed", { now: WED }); assert.equal(run.pending.length, 27);
   assert.equal((await waStart(s, ENV, "wed", { now: WED + 1000 })).skippedRun, "a run is still sending");
   assert.deepEqual(await waContinue(s, ENV, { now: WED, fetchFn }), { more: true });
@@ -140,11 +140,11 @@ test("delivery receipts update the log; messages people send change nothing and 
 test("the admin view shows what is missing, the next runs and who is skipped", async () => {
   const s = mem(roster()); await s.putItem("contacts", { ...CONTACTS, Ann: {} });
   const r = await (await handleWaAdmin(new Request("https://x/api/wa"), s, { WA_TOKEN: "t" }, { now: WED - 3 * 864e5 })).json();
-  assert.deepEqual(r.missing, ["WA_PHONE_ID"]); assert.equal(r.cfg.on, false);
+  assert.deepEqual(r.missing, ["WA_BRIDGE_TOKEN (Baileys bridge) or WA_TOKEN and WA_PHONE_ID (Cloud API)"]); assert.equal(r.cfg.on, false);
   assert.equal(r.wed.day, "2026-12-02"); assert.deepEqual(r.wed.items.map((i) => i.name), ["Bo"]); assert.deepEqual(r.wed.skipped, [{ name: "Ann", why: "no number" }]);
   assert.equal(r.sat.day, "2026-12-05");
   const put = await handleWaAdmin(new Request("https://x/api/wa", { method: "PUT", body: JSON.stringify({ cfg: { on: true, sat: ["Sun AM"] } }) }), s, ENV);
-  assert.deepEqual((await put.json()).cfg, { on: true, wed: ["Wed PM"], sat: ["Sun AM"], cap: 150 });
+  assert.deepEqual((await put.json()).cfg, { on: true, wed: ["Wed PM"], sat: ["Sun AM"], cap: 150, via: "" });
 });
 
 test("a change not yet published is not reminded; the person is listed as skipped", () => {
@@ -188,4 +188,53 @@ test("two quick settings changes don't undo each other", async () => {
   const s = mem(roster());
   await Promise.all([waCfgPatch(s, { wed: [] }), waCfgPatch(s, { on: true })]);
   const c = waCfgOf(s.items.waCfg); assert.equal(c.on, true);
+});
+
+const BR = { WA_BRIDGE_TOKEN: "bt", APP_URL: "https://roster.test" };
+test("which way reminders go: the bridge for testing, the Cloud API once it is set up, or the admin's choice", () => {
+  assert.equal(waVia(BR, waCfgOf({})), "bridge");
+  assert.equal(waVia(ENV, waCfgOf({})), "cloud");
+  assert.equal(waVia({ ...ENV, ...BR }, waCfgOf({})), "cloud");
+  assert.equal(waVia({ ...ENV, ...BR }, waCfgOf({ via: "bridge" })), "bridge");
+  assert.equal(waVia({}, waCfgOf({ via: "bridge" })), "");
+});
+
+test("the bridge's message is plain text with each serve on its own line", () => {
+  const it = waDue(roster(), CONTACTS, waCfgOf({}), "sat", "2026-12-05", {}, "https://roster.test").items[0];
+  assert.equal(waText(it), "Hi Ann, this is HCC Roster with a reminder.\nYou're serving tomorrow (Sunday 6 Dec):\n• Sunday Morning: Singer, Worship, arrive 9:30 AM, starts 10:00 AM\n• Sunday Evening: Guitar, Worship, arrive 6:00 PM, starts 7:00 PM\n\nSee details or ask for cover: https://roster.test/vol/sched");
+});
+
+test("bridge run: the run waits for the bridge, which collects each reminder once, and reports how it went", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS); await s.putItem("waCfg", { on: true });
+  const run = await waStart(s, BR, "wed", { now: WED }); assert.equal(run.via, "bridge"); assert.equal(run.pending.length, 2);
+  const a = await waClaim(s, { max: 1, now: WED }); assert.deepEqual(a.map((x) => [x.key, x.to]), [["wed:2026-12-02:Ann", "919848012345"]]); assert.match(a[0].text, /^Hi Ann, this is HCC Roster/);
+  const b = await waClaim(s, { max: 5, now: WED + 1000 }); assert.deepEqual(b.map((x) => x.key), ["wed:2026-12-02:Bo"]); // Ann is out with the first caller
+  assert.deepEqual(await waClaim(s, { max: 5, now: WED + 2000 }), []);
+  await waDone(s, { key: "wed:2026-12-02:Ann", ok: true, id: "3EB0X" }, WED + 3000);
+  assert.deepEqual([s.items.waLog["wed:2026-12-02:Ann"].status, s.items.waLog["wed:2026-12-02:Ann"].id], ["sent", "3EB0X"]);
+  // Bo's caller went quiet: after 10 minutes Bo is handed out again, and nobody else
+  assert.deepEqual((await waClaim(s, { max: 5, now: WED + 11 * 60e3 })).map((x) => x.key), ["wed:2026-12-02:Bo"]);
+  await waDone(s, { key: "wed:2026-12-02:Bo", ok: false, error: "not on WhatsApp" }, WED + 12 * 60e3);
+  assert.deepEqual([s.items.waLog["wed:2026-12-02:Bo"].status, s.items.waLog["wed:2026-12-02:Bo"].error], ["failed", "not on WhatsApp"]);
+  assert.equal(s.items.waRun.pending.length, 0); assert.deepEqual([s.items.waRuns[0].sent, s.items.waRuns[0].failed, s.items.waRuns[0].via], [1, 1, "bridge"]);
+  assert.deepEqual(await waDone(s, { key: "wed:2026-12-02:Bo", ok: true }), { ok: true, stale: true }); // a late report changes nothing
+});
+
+test("bridge: a reminder whose service has passed is dropped, not sent late", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS); await s.putItem("waCfg", { on: true });
+  await waStart(s, BR, "wed", { now: WED });
+  assert.deepEqual(await waClaim(s, { now: WED + 864e5 }), []);
+  assert.deepEqual(s.items.waRun.skipped.map((x) => x.why), ["too late: the bridge was off", "too late: the bridge was off"]);
+});
+
+test("bridge: a test goes out first, and the token guards every bridge call", async () => {
+  const s = mem(roster()); await waQueueTest(s, "919848012345", "hello", WED);
+  const c = await waClaim(s, { now: WED }); assert.deepEqual(c.map((x) => [x.to, x.text]), [["919848012345", "hello"]]);
+  await waDone(s, { key: c[0].key, ok: true, id: "T1" }, WED); assert.deepEqual(s.items.waTests, []); assert.equal(s.items.waLog[c[0].key].name, "Test");
+  await waSeen(s, { connected: true, me: "919000000000:5@s.whatsapp.net" }, WED); assert.equal(s.items.waBridge.connected, true);
+  const rq = (h) => new Request("https://x/api/wa/bridge/claim", { method: "POST", headers: h });
+  assert.equal(bridgeAuth(rq({ authorization: "Bearer bt" }), BR), true);
+  assert.equal(bridgeAuth(rq({ authorization: "Bearer no" }), BR), false);
+  assert.equal(bridgeAuth(rq({}), BR), false);
+  assert.equal(bridgeAuth(rq({ authorization: "Bearer " }), {}), false);
 });

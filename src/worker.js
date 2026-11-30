@@ -6,7 +6,7 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
-import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate, waHookApply, waCfgPatch } from "./wa.js";
+import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate, waHookApply, waCfgPatch, waVia, waCfgOf, waText, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
 
 const MAX = 1_000_000;
 const MAX_CONTACTS = 200_000;
@@ -31,6 +31,7 @@ export class RosterStore extends DurableObject {
   async waRunNow(kind, opts = {}) {
     const run = await waStart(this, this.env, kind, opts);
     if (run.skippedRun) return { ok: false, why: run.skippedRun };
+    if (run.via === "bridge") return { ok: true, via: "bridge", total: run.pending.length, sent: 0, failed: 0, left: run.pending.length, skipped: run.skipped.length }; // the bridge collects them
     // the alarm is set first: if this call is cut off mid-batch, the alarm carries on with the rest
     await this.ctx.storage.setAlarm(Date.now() + 60_000);
     await this.waPump();
@@ -42,6 +43,11 @@ export class RosterStore extends DurableObject {
   /* the webhook's and the settings' changes, each in one step inside the store */
   async waHookApply(statuses) { return waHookApply(this, statuses); }
   async waCfgPatch(partial) { return waCfgPatch(this, partial); }
+  /* the Baileys bridge's calls, each in one step inside the store */
+  async waClaim(max) { return waClaim(this, { max }); }
+  async waDone(b) { return waDone(this, b); }
+  async waSeen(b) { return waSeen(this, b); }
+  async waQueueTest(to, text) { return waQueueTest(this, to, text); }
 }
 
 /**
@@ -50,6 +56,16 @@ export class RosterStore extends DurableObject {
  * POST /api/wa/test { to } sends one sample reminder to that number.
  */
 async function handleWa(request, env, store, url) {
+  // the Baileys bridge signs in with its own token, not a person's session
+  if (url.pathname.startsWith("/api/wa/bridge/")) {
+    if (!bridgeAuth(request, env)) return json({ ok: false, error: "bad token" }, 401);
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+    let b; try { b = await request.json(); } catch { b = {}; }
+    if (url.pathname === "/api/wa/bridge/seen") return json({ ok: true, seen: await store.waSeen(b) });
+    if (url.pathname === "/api/wa/bridge/claim") { await store.waSeen({ connected: true, me: b.me }); return json({ ok: true, items: await store.waClaim(Math.max(1, Math.min(10, +b.max || 3))) }); }
+    if (url.pathname === "/api/wa/bridge/done") return json(await store.waDone({ key: b.key, ok: b.ok === true, id: b.id, error: b.error }));
+    return json({ ok: false }, 404);
+  }
   if (!(await whoIs(request, store, env)).lead) return new Response("Admins only", { status: 403 });
   if (url.pathname === "/api/wa") return handleWaAdmin(request, store, env);
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -59,9 +75,12 @@ async function handleWa(request, env, store, url) {
     return json(await store.waRunNow(b.kind, { by: "admin", force: true, day: runDay(b.kind, istDate()) }));
   }
   if (url.pathname === "/api/wa/test") {
-    const missing = waEnvReady(env, true); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
     const to = waNumber(b.to); if (!to) return json({ ok: false, error: "That number doesn't look right." }, 400);
-    const r = await waSend(env, waBody(to, ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", (env.APP_URL || url.origin) + "/vol/sched"], env));
+    const sample = { params: ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", (env.APP_URL || url.origin) + "/vol/sched"], serves: ["Sunday Morning: Usher, Ushers, arrive 9:30 AM"] };
+    const via = waVia(env, waCfgOf(await store.getItem("waCfg")));
+    if (via === "bridge") { await store.waQueueTest(to, waText(sample)); return json({ ok: true, queued: true }); }
+    const missing = waEnvReady(env); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
+    const r = await waSend(env, waBody(to, sample.params, env));
     return json(r, r.ok ? 200 : 502);
   }
   return json({ ok: false }, 404);

@@ -7,6 +7,24 @@ Baileys is an unofficial WhatsApp client. WhatsApp's terms do not allow it and c
 SIM, never the church's main number. The plan is to move 1:1 messages to the official WhatsApp Cloud API later;
 the bridge is kept behind a small interface so that swap does not touch Roster.
 
+## The reminder bridge (`bridge.js`)
+
+Sends Roster's Wednesday and Saturday serve reminders from a linked WhatsApp number. Setup is in `docs/whatsapp-setup.md` under "For testing: the Baileys bridge". In short:
+
+    cd wa-bridge
+    echo "WA_BRIDGE_TOKEN=<same token as in Cloudflare>" > .env
+    npm install
+    node bridge.js
+
+Optional settings in `.env`:
+
+- `ROSTER_URL`: default is the live app.
+- `GAP_MIN_S` and `GAP_MAX_S`: seconds between sends, default 20 and 45.
+- `DAILY_CAP`: default 80.
+- `POLL_S`: how often it asks Roster for reminders, default 60.
+
+`sent.jsonl` records what this computer sent, so a restart never sends a reminder twice. Keep it.
+
 ## Step 1: link test (`spike.js`)
 
 Needs Node 20 or newer and a spare phone with WhatsApp on the spare SIM.

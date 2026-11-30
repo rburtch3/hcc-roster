@@ -44,7 +44,27 @@ export function waCfgOf(saved) {
   const c = { ...WA_DEFAULTS, ...(saved && typeof saved === "object" ? saved : {}) };
   for (const k of ["wed", "sat"]) c[k] = Array.isArray(c[k]) ? c[k].filter((x) => typeof x === "string").slice(0, 10) : WA_DEFAULTS[k].slice();
   c.on = c.on === true; c.cap = Number.isInteger(c.cap) && c.cap > 0 ? Math.min(c.cap, 500) : WA_DEFAULTS.cap;
+  c.via = c.via === "cloud" || c.via === "bridge" ? c.via : "";
   return c;
+}
+/**
+ * How reminders go out (owner, Nov 30: "use https://baileys.wiki/ for now as we test this reminder function"):
+ * "bridge": a small Baileys program on a computer (wa-bridge/bridge.js) collects them from Roster and sends them from a
+ *   linked WhatsApp number; it needs the secret WA_BRIDGE_TOKEN here and the same token on that computer.
+ * "cloud": Meta's official WhatsApp Cloud API (WA_TOKEN and WA_PHONE_ID).
+ * When both are set up, the admin's choice decides, else the Cloud API. "" when neither is set up.
+ */
+export function waVia(env, cfg) {
+  const cloud = !!(env && env.WA_TOKEN && env.WA_PHONE_ID), bridge = !!(env && env.WA_BRIDGE_TOKEN);
+  if (cfg && cfg.via === "bridge" && bridge) return "bridge";
+  if (cfg && cfg.via === "cloud" && cloud) return "cloud";
+  return cloud ? "cloud" : bridge ? "bridge" : "";
+}
+export function waMissing(env, cfg) { return waVia(env, cfg) ? [] : ["WA_BRIDGE_TOKEN (Baileys bridge) or WA_TOKEN and WA_PHONE_ID (Cloud API)"]; }
+/** The reminder as plain text, for the Baileys bridge (the Cloud API sends the approved template instead). */
+export function waText(it) {
+  return "Hi " + it.params[0] + ", this is HCC Roster with a reminder.\nYou're serving " + it.params[1] + ":\n" + (it.serves || []).map((s) => "• " + s).join("\n")
+    + "\n\nSee details or ask for cover: " + it.params[3];
 }
 /** Settings still missing for sending. (The webhook ones only add delivery receipts.) */
 export function waEnvReady(env) { return ["WA_TOKEN", "WA_PHONE_ID"].filter((k) => !env || !env[k]); }
@@ -74,7 +94,7 @@ export function waDue(state, contacts, cfg, kind, today, log = {}, appUrl = "", 
     const list = serves.map(({ x, s }) => { const t = times[s.svc] || {}; return flat((t.name || s.svc) + ": " + (x.role || "Serving") + ", " + (x.team || "") + (t.call ? ", arrive " + t.call : "") + (t.time && t.time !== t.call ? ", starts " + t.time : "")); });
     // "now" is the real date in India: a run sent early by an admin says "on Wednesday 2 Dec", not "today"
     const when = [...new Set(serves.map(({ s }) => s.date))].map((d) => d === now ? "today (" + dayName(d) + ")" : d === addDays(now, 1) ? "tomorrow (" + dayName(d) + ")" : "on " + dayName(d)).join(" and ");
-    const item = { key, name, to, serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat((appUrl || "") + "/vol/sched")] };
+    const item = { key, name, to, until: serves[serves.length - 1].s.date, serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat((appUrl || "") + "/vol/sched")] };
     if (why) skipped.push({ ...item, why }); else items.push(item);
   }
   for (const name of Object.keys(draft).sort()) if (!by[name]) skipped.push({ key: "", name, to: "", serves: [], params: [], why: "not published yet" });
@@ -108,13 +128,13 @@ function prune(log, now) { const cut = istDate(now - KEEP_DAYS * 864e5); for (co
 export async function waStart(store, env, kind, { now = Date.now(), by = "schedule", force = false, day = "" } = {}) {
   const cfg = waCfgOf(await store.getItem("waCfg"));
   if (!cfg.on && !force) return { skippedRun: "off" };
-  const missing = waEnvReady(env); if (missing.length) return { skippedRun: "not set up: " + missing.join(", ") };
+  const via = waVia(env, cfg); if (!via) return { skippedRun: "not set up: " + waMissing(env, cfg).join(", ") };
   const cur = await store.getItem("waRun"); if (cur && cur.pending && cur.pending.length && now - cur.at < 6 * 3600e3) return { skippedRun: "a run is still sending" };
   // the timer runs on the day itself; an admin's "send now" sends the coming Wednesday's (or Saturday's)
   const today = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : istDate(now), state = await readState(store), log = (await store.getItem("waLog")) || {};
   const due = waDue(state, (await store.getItem("contacts")) || {}, cfg, kind, today, log, env.APP_URL || "", istDate(now));
   const items = due.items.slice(0, cfg.cap);
-  const run = { id: kind + ":" + today + ":" + now, kind, today, at: now, by, pending: items, sent: 0, failed: 0,
+  const run = { id: kind + ":" + today + ":" + now, kind, today, at: now, by, via, pending: items, sent: 0, failed: 0,
     skipped: due.skipped.map((s) => ({ name: s.name, why: s.why })).concat(due.items.slice(cfg.cap).map((s) => ({ name: s.name, why: "over the limit of " + cfg.cap }))) };
   await store.putItem("waRun", run);
   const old = (await store.getItem("waLog")) || {}, cut = Object.keys(prune({ ...old }, now)).length; /* drop entries older than KEEP_DAYS, once per run */
@@ -143,10 +163,54 @@ export async function waContinue(store, env, { now = Date.now(), fetchFn = fetch
     if (r.ok) run.sent++; else run.failed++;
   }
   run.pending = run.pending.slice(batch.length).concat(again); delete run.busyUntil;
-  if (!run.pending.length) { run.done = now; const runs = (await store.getItem("waRuns")) || []; runs.unshift({ id: run.id, kind: run.kind, today: run.today, at: run.at, done: now, by: run.by, sent: run.sent, failed: run.failed, skipped: run.skipped }); await store.putItem("waRuns", runs.slice(0, 20)); }
+  if (!run.pending.length) await finish(store, run, now);
   await store.putItem("waRun", run);
   return { more: run.pending.length > 0 };
 }
+async function finish(store, run, now) { run.done = now; const runs = (await store.getItem("waRuns")) || []; runs.unshift({ id: run.id, kind: run.kind, today: run.today, at: run.at, done: now, by: run.by, via: run.via, sent: run.sent, failed: run.failed, skipped: run.skipped }); await store.putItem("waRuns", runs.slice(0, 20)); }
+
+/* ---------- the Baileys bridge: it collects reminders, sends them, and says how each went ---------- */
+const LEASE_MS = 10 * 60_000; // a reminder handed out and not reported within 10 minutes is handed out again
+/** Up to max reminders for the bridge to send now: tests first, then the run in progress. Each is handed out to one caller at a time. */
+export async function waClaim(store, { max = 3, now = Date.now() } = {}) {
+  const out = [], tests = (await store.getItem("waTests")) || [], today = istDate(now);
+  for (const x of tests) { if (out.length >= max) break; if (x.lease > now) continue; x.lease = now + LEASE_MS; out.push({ key: x.key, to: x.to, text: x.text }); }
+  if (tests.length) await store.putItem("waTests", tests);
+  const run = await store.getItem("waRun");
+  if (run && run.via === "bridge" && run.pending && run.pending.length) {
+    const log = (await store.getItem("waLog")) || {}, keep = [];
+    for (const it of run.pending) {
+      if (log[it.key] && log[it.key].status !== "failed") continue; // reported already
+      if (it.until && it.until < today) { run.skipped.push({ name: it.name, why: "too late: the bridge was off" }); continue; }
+      keep.push(it);
+      if (out.length < max && !(it.lease > now)) { it.lease = now + LEASE_MS; out.push({ key: it.key, to: it.to, text: waText(it) }); }
+    }
+    run.pending = keep; if (!run.pending.length && !run.done) await finish(store, run, now);
+    await store.putItem("waRun", run);
+  }
+  return out;
+}
+/** The bridge reports one reminder: sent (with WhatsApp's message id) or failed (with why). */
+export async function waDone(store, { key, ok, id = "", error = "" }, now = Date.now()) {
+  key = String(key || ""); const err = String(error || "").slice(0, 200), status = ok ? "sent" : "failed";
+  const tests = (await store.getItem("waTests")) || [], ti = tests.findIndex((x) => x.key === key);
+  if (ti >= 0) { const x = tests[ti]; tests.splice(ti, 1); await store.putItem("waTests", tests); await patch(store, "waLog", key, { day: istDate(now), name: "Test", to: x.to, run: "test", at: now, status, id: String(id || ""), code: ok ? "" : "bridge", error: err }); return { ok: true }; }
+  const run = await store.getItem("waRun"); const i = run && run.pending ? run.pending.findIndex((it) => it.key === key) : -1;
+  if (i < 0) return { ok: true, stale: true };
+  const it = run.pending[i];
+  await patch(store, "waLog", key, { day: run.today, name: it.name, to: it.to, run: run.id, at: now, status, id: String(id || ""), code: ok ? "" : "bridge", error: err });
+  if (ok) run.sent++; else run.failed++;
+  run.pending.splice(i, 1); if (!run.pending.length) await finish(store, run, now);
+  await store.putItem("waRun", run); return { ok: true };
+}
+/** The bridge says it is running, and whether WhatsApp is connected. */
+export async function waSeen(store, b, now = Date.now()) {
+  const s = { at: now, connected: !!(b && b.connected), me: String((b && b.me) || "").replace(/[^0-9:@.a-z]/gi, "").slice(0, 40), note: String((b && b.note) || "").slice(0, 120) };
+  await store.putItem("waBridge", s); return s;
+}
+/** A test message for the bridge to send next. */
+export async function waQueueTest(store, to, text, now = Date.now()) { const tests = ((await store.getItem("waTests")) || []).slice(-9); tests.push({ key: "test:" + now, to, text, lease: 0 }); await store.putItem("waTests", tests); }
+export function bridgeAuth(request, env) { const h = request.headers.get("authorization") || "", want = "Bearer " + ((env && env.WA_BRIDGE_TOKEN) || ""); return !!(env && env.WA_BRIDGE_TOKEN) && same(h, want); }
 /** One entry of an object kept under k, without rewriting the others (the Durable Object's patchItem when there is one). */
 async function patch(store, k, name, v) {
   if (typeof store.patchItem === "function") return store.patchItem(k, name, v);
@@ -208,6 +272,7 @@ export async function handleWaAdmin(request, store, env, { now = Date.now() } = 
   // the next Wednesday morning and Saturday night runs, as they would go out if they ran now for that day
   const peek = (kind, day) => { const r = waDue(state, contacts, cfg, kind, day, log, env.APP_URL || url.origin, today); return { day, items: r.items.map((i) => ({ name: i.name, to: i.to, serves: i.serves })), skipped: r.skipped.map((s) => ({ name: s.name, why: s.why })) }; };
   const recent = Object.keys(log).map((k) => ({ key: k, ...log[k] })).sort((a, b) => b.at - a.at).slice(0, 80);
-  return j({ cfg, missing: waEnvReady(env), hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: env.WA_TEMPLATE || "serve_reminder",
+  return j({ cfg, missing: waMissing(env, cfg), via: waVia(env, cfg), can: { cloud: !!(env.WA_TOKEN && env.WA_PHONE_ID), bridge: !!env.WA_BRIDGE_TOKEN }, bridge: await store.getItem("waBridge"), tests: ((await store.getItem("waTests")) || []).length,
+    hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: env.WA_TEMPLATE || "serve_reminder",
     wed: peek("wed", runDay("wed", today)), sat: peek("sat", runDay("sat", today)), run: await store.getItem("waRun"), runs: (await store.getItem("waRuns")) || [], recent });
 }
