@@ -12,7 +12,7 @@ the bridge is kept behind a small interface so that swap does not touch Roster.
 Sends Roster's Wednesday and Saturday serve reminders from a linked WhatsApp number. Setup is in `docs/whatsapp-setup.md` under "For testing: the Baileys bridge". In short:
 
     cd wa-bridge
-    echo "WA_BRIDGE_TOKEN=<same token as in Cloudflare>" > .env
+    echo "WA_BRIDGE_TOKEN=PASTE_TOKEN" > .env
     npm install
     node bridge.js
 

@@ -22,10 +22,11 @@ WhatsApp's terms don't allow unofficial clients and can ban the number. Use a sp
    ```
 
 2. In Cloudflare (**Workers & Pages > hcc-roster > Settings > Variables and Secrets**), add it as a **Secret** named `WA_BRIDGE_TOKEN`.
-3. On the computer, in the `wa-bridge` folder, create a file named `.env` with one line:
+3. In Terminal, save the token in the `wa-bridge` folder, putting your token in place of PASTE_TOKEN. Use Terminal, not TextEdit or Finder, which can't save this file correctly:
 
    ```
-   WA_BRIDGE_TOKEN=<the same token>
+   cd wa-bridge
+   echo "WA_BRIDGE_TOKEN=PASTE_TOKEN" > .env
    ```
 
 4. Run:
@@ -40,7 +41,7 @@ WhatsApp's terms don't allow unofficial clients and can ban the number. Use a sp
 6. In Roster, open **More > WhatsApp reminders**. It shows "Baileys bridge (testing)" and "Running, WhatsApp connected".
 7. **Send a test** to your own number. Then switch **Send reminders** on.
 
-The bridge must be running at 08:00 on Wednesdays and 19:30 on Saturdays. Reminders wait for it if it is off, and are dropped once their service has passed. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
+The bridge must be running at 08:00 on Wednesdays and 19:30 on Saturdays, and the Mac must not be asleep. Reminders wait for it if it is off, and are dropped once the arrive time has passed. Run only one bridge at a time. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
 
 When the Cloud API is set up too, the admin screen lets you choose which one sends.
 

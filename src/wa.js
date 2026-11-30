@@ -61,9 +61,19 @@ export function waVia(env, cfg) {
   return cloud ? "cloud" : bridge ? "bridge" : "";
 }
 export function waMissing(env, cfg) { return waVia(env, cfg) ? [] : ["WA_BRIDGE_TOKEN (Baileys bridge) or WA_TOKEN and WA_PHONE_ID (Cloud API)"]; }
-/** The reminder as plain text, for the Baileys bridge (the Cloud API sends the approved template instead). */
-export function waText(it) {
-  return "Hi " + it.params[0] + ", this is HCC Roster with a reminder.\nYou're serving " + it.params[1] + ":\n" + (it.serves || []).map((s) => "• " + s).join("\n")
+/** "today (Wednesday 2 Dec)", "tomorrow (Sunday 6 Dec)" or "on Wednesday 2 Dec", from the serve dates and today's date in India. */
+export function whenText(dates, nowDay) { return dates.map((d) => d === nowDay ? "today (" + dayName(d) + ")" : d === addDays(nowDay, 1) ? "tomorrow (" + dayName(d) + ")" : "on " + dayName(d)).join(" and "); }
+/** The moment a reminder is no use any more: the first serve's arrive time (India time), or the end of that day. */
+function cutoffOf(date, call) {
+  const m = String(call || "").match(/(\d{1,2}):(\d{2})\s*([AP]M)/i), [y, mo, d] = date.split("-").map(Number);
+  const hm = m ? [(+m[1] % 12) + (m[3].toUpperCase() === "PM" ? 12 : 0), +m[2]] : [23, 59];
+  return Date.UTC(y, mo - 1, d, hm[0], hm[1]) - 330 * 60000;
+}
+/** The reminder as plain text, for the Baileys bridge (the Cloud API sends the approved template instead). The day is
+    worded when it is sent: a reminder that waited for the bridge past midnight still says the right "today" or "tomorrow". */
+export function waText(it, now) {
+  const when = it.dates && now ? whenText(it.dates, istDate(now)) : it.params[1];
+  return "Hi " + it.params[0] + ", this is HCC Roster with a reminder.\nYou're serving " + when + ":\n" + (it.serves || []).map((s) => "• " + s).join("\n")
     + "\n\nSee details or ask for cover: " + it.params[3];
 }
 /** Settings still missing for sending. (The webhook ones only add delivery receipts.) */
@@ -93,8 +103,8 @@ export function waDue(state, contacts, cfg, kind, today, log = {}, appUrl = "", 
       : log[key] && log[key].status !== "failed" ? "sent already" : "";
     const list = serves.map(({ x, s }) => { const t = times[s.svc] || {}; return flat((t.name || s.svc) + ": " + (x.role || "Serving") + ", " + (x.team || "") + (t.call ? ", arrive " + t.call : "") + (t.time && t.time !== t.call ? ", starts " + t.time : "")); });
     // "now" is the real date in India: a run sent early by an admin says "on Wednesday 2 Dec", not "today"
-    const when = [...new Set(serves.map(({ s }) => s.date))].map((d) => d === now ? "today (" + dayName(d) + ")" : d === addDays(now, 1) ? "tomorrow (" + dayName(d) + ")" : "on " + dayName(d)).join(" and ");
-    const item = { key, name, to, until: serves[serves.length - 1].s.date, serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat((appUrl || "") + "/vol/sched")] };
+    const dates = [...new Set(serves.map(({ s }) => s.date))], when = whenText(dates, now);
+    const item = { key, name, to, dates, cutoff: cutoffOf(serves[0].s.date, (times[serves[0].s.svc] || {}).call), serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat((appUrl || "") + "/vol/sched")] };
     if (why) skipped.push({ ...item, why }); else items.push(item);
   }
   for (const name of Object.keys(draft).sort()) if (!by[name]) skipped.push({ key: "", name, to: "", serves: [], params: [], why: "not published yet" });
@@ -130,12 +140,15 @@ export async function waStart(store, env, kind, { now = Date.now(), by = "schedu
   if (!cfg.on && !force) return { skippedRun: "off" };
   const via = waVia(env, cfg); if (!via) return { skippedRun: "not set up: " + waMissing(env, cfg).join(", ") };
   const cur = await store.getItem("waRun"); if (cur && cur.pending && cur.pending.length && now - cur.at < 6 * 3600e3) return { skippedRun: "a run is still sending" };
+  if (cur && !cur.done) { // an older run that never finished (the bridge was off): close it with a record of who didn't get it
+    (cur.pending || []).forEach((it) => cur.skipped.push({ name: it.name, why: "not sent: the bridge was off" })); cur.pending = []; await finish(store, cur, now); }
   // the timer runs on the day itself; an admin's "send now" sends the coming Wednesday's (or Saturday's)
   const today = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : istDate(now), state = await readState(store), log = (await store.getItem("waLog")) || {};
   const due = waDue(state, (await store.getItem("contacts")) || {}, cfg, kind, today, log, env.APP_URL || "", istDate(now));
   const items = due.items.slice(0, cfg.cap);
   const run = { id: kind + ":" + today + ":" + now, kind, today, at: now, by, via, pending: items, sent: 0, failed: 0,
     skipped: due.skipped.map((s) => ({ name: s.name, why: s.why })).concat(due.items.slice(cfg.cap).map((s) => ({ name: s.name, why: "over the limit of " + cfg.cap }))) };
+  if (!items.length) await finish(store, run, now); /* nobody to send to: it still shows in Past runs */
   await store.putItem("waRun", run);
   const old = (await store.getItem("waLog")) || {}, cut = Object.keys(prune({ ...old }, now)).length; /* drop entries older than KEEP_DAYS, once per run */
   if (cut !== Object.keys(old).length) await store.putItem("waLog", prune(old, now));
@@ -157,6 +170,7 @@ export async function waContinue(store, env, { now = Date.now(), fetchFn = fetch
   for (const it of batch) {
     const had = ((await store.getItem("waLog")) || {})[it.key];
     if (had && had.status !== "failed") continue; // sent by an earlier try: never twice
+    if (it.cutoff && now > it.cutoff) { run.skipped.push({ name: it.name, why: "too late" }); continue; }
     const r = await waSend(env, waBody(it.to, it.params, env), fetchFn), tries = (it.tries || 0) + 1;
     if (!r.ok && AGAIN(r) && tries < TRIES) { again.push({ ...it, tries }); continue; }
     await patch(store, "waLog", it.key, { day: run.today, name: it.name, to: it.to, run: run.id, at: now, status: r.ok ? "sent" : "failed", id: r.id || "", code: r.code || "", error: r.error || "", tries });
@@ -173,7 +187,7 @@ async function finish(store, run, now) { run.done = now; const runs = (await sto
 const LEASE_MS = 10 * 60_000; // a reminder handed out and not reported within 10 minutes is handed out again
 /** Up to max reminders for the bridge to send now: tests first, then the run in progress. Each is handed out to one caller at a time. */
 export async function waClaim(store, { max = 3, now = Date.now() } = {}) {
-  const out = [], tests = (await store.getItem("waTests")) || [], today = istDate(now);
+  const out = [], tests = (await store.getItem("waTests")) || [];
   for (const x of tests) { if (out.length >= max) break; if (x.lease > now) continue; x.lease = now + LEASE_MS; out.push({ key: x.key, to: x.to, text: x.text }); }
   if (tests.length) await store.putItem("waTests", tests);
   const run = await store.getItem("waRun");
@@ -181,9 +195,10 @@ export async function waClaim(store, { max = 3, now = Date.now() } = {}) {
     const log = (await store.getItem("waLog")) || {}, keep = [];
     for (const it of run.pending) {
       if (log[it.key] && log[it.key].status !== "failed") continue; // reported already
-      if (it.until && it.until < today) { run.skipped.push({ name: it.name, why: "too late: the bridge was off" }); continue; }
+      // past its arrive time, nobody is told late: dropped, unless the bridge is sending it right now
+      if (it.cutoff && now > it.cutoff && !(it.lease > now)) { run.skipped.push({ name: it.name, why: "too late: the bridge was off" }); continue; }
       keep.push(it);
-      if (out.length < max && !(it.lease > now)) { it.lease = now + LEASE_MS; out.push({ key: it.key, to: it.to, text: waText(it) }); }
+      if (out.length < max && !(it.lease > now) && !(it.cutoff && now > it.cutoff)) { it.lease = now + LEASE_MS; (run.out = run.out || {})[it.key] = { name: it.name, to: it.to }; out.push({ key: it.key, to: it.to, text: waText(it, now) }); }
     }
     run.pending = keep; if (!run.pending.length && !run.done) await finish(store, run, now);
     await store.putItem("waRun", run);
@@ -196,8 +211,12 @@ export async function waDone(store, { key, ok, id = "", error = "" }, now = Date
   const tests = (await store.getItem("waTests")) || [], ti = tests.findIndex((x) => x.key === key);
   if (ti >= 0) { const x = tests[ti]; tests.splice(ti, 1); await store.putItem("waTests", tests); await patch(store, "waLog", key, { day: istDate(now), name: "Test", to: x.to, run: "test", at: now, status, id: String(id || ""), code: ok ? "" : "bridge", error: err }); return { ok: true }; }
   const run = await store.getItem("waRun"); const i = run && run.pending ? run.pending.findIndex((it) => it.key === key) : -1;
-  if (i < 0) return { ok: true, stale: true };
-  const it = run.pending[i];
+  if (i < 0) { // handed out, then dropped or the run closed: still record what really happened
+    const h = run && run.out && run.out[key]; if (!h) return { ok: true, stale: true };
+    await patch(store, "waLog", key, { day: run.today, name: h.name, to: h.to, run: run.id, at: now, status, id: String(id || ""), code: ok ? "" : "bridge", error: err });
+    delete run.out[key]; await store.putItem("waRun", run); return { ok: true, late: true };
+  }
+  const it = run.pending[i]; if (run.out) delete run.out[key];
   await patch(store, "waLog", key, { day: run.today, name: it.name, to: it.to, run: run.id, at: now, status, id: String(id || ""), code: ok ? "" : "bridge", error: err });
   if (ok) run.sent++; else run.failed++;
   run.pending.splice(i, 1); if (!run.pending.length) await finish(store, run, now);
@@ -209,7 +228,7 @@ export async function waSeen(store, b, now = Date.now()) {
   await store.putItem("waBridge", s); return s;
 }
 /** A test message for the bridge to send next. */
-export async function waQueueTest(store, to, text, now = Date.now()) { const tests = ((await store.getItem("waTests")) || []).slice(-9); tests.push({ key: "test:" + now, to, text, lease: 0 }); await store.putItem("waTests", tests); }
+export async function waQueueTest(store, to, text, now = Date.now()) { const all = (await store.getItem("waTests")) || [], waiting = all.filter((x) => !(x.lease > now)), sending = all.filter((x) => x.lease > now), tests = sending.concat(waiting.slice(-Math.max(0, 9 - sending.length))); tests.push({ key: "test:" + now, to, text, lease: 0 }); await store.putItem("waTests", tests); }
 export function bridgeAuth(request, env) { const h = request.headers.get("authorization") || "", want = "Bearer " + ((env && env.WA_BRIDGE_TOKEN) || ""); return !!(env && env.WA_BRIDGE_TOKEN) && same(h, want); }
 /** One entry of an object kept under k, without rewriting the others (the Durable Object's patchItem when there is one). */
 async function patch(store, k, name, v) {
@@ -258,6 +277,8 @@ export async function handleWaHook(request, store, env, fetchFn = fetch) {
   return new Response("ok", { status: 200 });
 }
 
+/** The run in progress as the admin should see it: only what can still go out ("Sending now" stayed up for days). */
+function liveRun(run, now) { if (!run || run.done) return run; const pending = (run.pending || []).filter((it) => !(it.cutoff && now > it.cutoff) || it.lease > now); return { ...run, pending, out: undefined }; }
 /** /api/wa (admins): what is set up, the next runs, past runs and the log. PUT /api/wa { cfg } saves the settings. */
 export async function handleWaAdmin(request, store, env, { now = Date.now() } = {}) {
   const url = new URL(request.url), j = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -274,5 +295,5 @@ export async function handleWaAdmin(request, store, env, { now = Date.now() } = 
   const recent = Object.keys(log).map((k) => ({ key: k, ...log[k] })).sort((a, b) => b.at - a.at).slice(0, 80);
   return j({ cfg, missing: waMissing(env, cfg), via: waVia(env, cfg), can: { cloud: !!(env.WA_TOKEN && env.WA_PHONE_ID), bridge: !!env.WA_BRIDGE_TOKEN }, bridge: await store.getItem("waBridge"), tests: ((await store.getItem("waTests")) || []).length,
     hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: env.WA_TEMPLATE || "serve_reminder",
-    wed: peek("wed", runDay("wed", today)), sat: peek("sat", runDay("sat", today)), run: await store.getItem("waRun"), runs: (await store.getItem("waRuns")) || [], recent });
+    wed: peek("wed", runDay("wed", today)), sat: peek("sat", runDay("sat", today)), run: liveRun(await store.getItem("waRun"), now), runs: (await store.getItem("waRuns")) || [], recent });
 }

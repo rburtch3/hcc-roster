@@ -12,6 +12,7 @@
 //
 // Use a spare number, never the church's main one: WhatsApp's terms don't allow unofficial clients and can ban the number.
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const HERE = new URL(".", import.meta.url);
 try { // wa-bridge/.env, if there is one
@@ -33,7 +34,9 @@ const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10
 
 /* what this computer has sent, so a crash between sending and telling Roster never sends the same reminder twice */
 const LEDGER = new URL("sent.jsonl", HERE), ledger = new Map();
-try { for (const l of fs.readFileSync(LEDGER, "utf8").split("\n")) if (l.trim()) { const e = JSON.parse(l); ledger.set(e.key, { ...ledger.get(e.key), ...e }); } } catch {}
+let ledgerText = ""; try { ledgerText = fs.readFileSync(LEDGER, "utf8"); } catch {}
+for (const l of ledgerText.split("\n")) { if (!l.trim()) continue; try { const e = JSON.parse(l); if (e && e.key) ledger.set(e.key, { ...ledger.get(e.key), ...e }); } catch { /* a damaged line (a crash mid-write) is skipped, not the rest */ } }
+if (ledgerText && !ledgerText.endsWith("\n")) fs.appendFileSync(LEDGER, "\n");
 function note(e) { ledger.set(e.key, { ...ledger.get(e.key), ...e }); fs.appendFileSync(LEDGER, JSON.stringify(e) + "\n"); }
 const sentToday = () => [...ledger.values()].filter((e) => e.day === today() && e.ok).length;
 
@@ -45,22 +48,30 @@ async function roster(path, body) {
 }
 
 /* ---------- WhatsApp ---------- */
-let sock = null, connected = false, me = "";
+let sock = null, connected = false, me = "", retry = 0;
+/* stops for good, after telling Roster why (the note reaches the admin screen) */
+async function stop(code, msg, noteText) { say(msg); await roster("seen", { connected: false, note: noteText }).catch(() => {}); process.exit(code); }
 async function connect() {
   if (FAKE) { let n = 0; sock = { onWhatsApp: async (j) => [{ exists: !/99$/.test(j), jid: j + "@s.whatsapp.net" }], sendMessage: async (jid, m) => { say("FAKE send to", jid, JSON.stringify(m.text)); return { key: { id: "FAKE" + (++n) } }; } }; connected = true; me = "fake"; return; }
   const { default: makeWASocket, DisconnectReason, useMultiFileAuthState, Browsers } = await import("@whiskeysockets/baileys");
   const { default: qrcode } = await import("qrcode-terminal");
   const { default: P } = await import("pino");
-  const { state, saveCreds } = await useMultiFileAuthState(new URL("auth", HERE).pathname);
+  const { state, saveCreds } = await useMultiFileAuthState(fileURLToPath(new URL("auth", HERE)));
   sock = makeWASocket({ auth: state, logger: P({ level: "silent" }), browser: Browsers.macOS("Roster reminders"), markOnlineOnConnect: false, syncFullHistory: false });
   sock.ev.on("creds.update", saveCreds);
   sock.ev.on("connection.update", ({ connection, lastDisconnect, qr }) => {
     if (qr) { say("Scan this with the bot phone: WhatsApp > Settings > Linked devices > Link a device"); qrcode.generate(qr, { small: true }); }
-    if (connection === "open") { connected = true; me = (sock.user && sock.user.id) || ""; say("WhatsApp connected as", me); }
+    if (connection === "open") { connected = true; retry = 0; me = (sock.user && sock.user.id) || ""; say("WhatsApp connected as", me); }
     if (connection === "close") {
       connected = false; const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output && lastDisconnect.error.output.statusCode;
-      if (code === DisconnectReason.loggedOut) { say("WhatsApp logged this computer out (401). Delete the wa-bridge/auth folder and run again to link."); roster("seen", { connected: false, note: "logged out: link again" }).catch(() => {}); process.exit(3); }
-      say("WhatsApp connection closed (" + code + "), connecting again"); setTimeout(() => connect().catch((e) => say("connect failed:", e.message)), code === DisconnectReason.restartRequired ? 0 : 5000);
+      if (code === DisconnectReason.loggedOut) return stop(3, "WhatsApp logged this computer out (401). Delete the wa-bridge/auth folder and run again to link.", "logged out: link again");
+      if (code === DisconnectReason.connectionReplaced) return stop(4, "Another copy of the bridge (or WhatsApp Web) took over this number (440). Run only one bridge.", "replaced by another session");
+      if (code === DisconnectReason.forbidden) return stop(5, "WhatsApp refused this number (403). It may be banned. Check the bot phone.", "WhatsApp refused the number (403)");
+      if (code === DisconnectReason.restartRequired) { retry = 0; return connect().catch((e) => say("connect failed:", e.message)); }
+      const wait = Math.min(5000 * 2 ** retry++, 5 * 60000); /* 5 s, 10 s, 20 s ... up to 5 minutes */
+      say("WhatsApp connection closed (" + code + "), connecting again in " + Math.round(wait / 1000) + " s");
+      roster("seen", { connected: false, note: "connection closed (" + code + "), retrying" }).catch(() => {});
+      setTimeout(() => connect().catch((e) => say("connect failed:", e.message)), wait);
     }
   });
 }
@@ -68,14 +79,18 @@ async function connect() {
 /* ---------- the work ---------- */
 async function report(key) { const e = ledger.get(key); await roster("done", { key, ok: !!e.ok, id: e.id || "", error: e.error || "" }); note({ key, acked: true }); }
 async function sendOne(it) {
-  if (ledger.has(it.key)) return report(it.key); // sent before a crash: just tell Roster
+  const had = ledger.get(it.key);
+  if (had && had.ok) return report(it.key); // sent before a crash: just tell Roster, never send twice
   const [hit] = (await sock.onWhatsApp(it.to)) || [];
   if (!hit || !hit.exists) { note({ key: it.key, day: today(), ok: false, error: "not on WhatsApp" }); say("not on WhatsApp:", it.to); return report(it.key); }
-  const m = await sock.sendMessage(hit.jid, { text: it.text });
+  const wait = lastSendAt + (GAP[0] + Math.random() * (GAP[1] - GAP[0])) * 1000 - Date.now();
+  if (wait > 0) await sleep(wait); /* a pause before every message, also the first of the next batch */
+  if (!connected) throw new Error("WhatsApp disconnected before sending");
+  const m = await sock.sendMessage(hit.jid, { text: it.text }); lastSendAt = Date.now();
   note({ key: it.key, day: today(), ok: true, id: (m && m.key && m.key.id) || "" }); say("sent", it.key);
   return report(it.key);
 }
-let busy = false;
+let busy = false, lastSendAt = 0;
 async function tick() {
   if (busy) return; busy = true;
   try {
@@ -86,7 +101,6 @@ async function tick() {
     for (let i = 0; i < items.length; i++) {
       if (!connected || sentToday() >= CAP) break; // the rest go back to Roster after 10 minutes
       await sendOne(items[i]);
-      if (i < items.length - 1) await sleep((GAP[0] + Math.random() * (GAP[1] - GAP[0])) * 1000);
     }
     if (items.length) setTimeout(tick, 1000); // more may be waiting
   } catch (e) { say("problem:", e.message); }

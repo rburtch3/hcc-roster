@@ -238,3 +238,39 @@ test("bridge: a test goes out first, and the token guards every bridge call", as
   assert.equal(bridgeAuth(rq({}), BR), false);
   assert.equal(bridgeAuth(rq({ authorization: "Bearer " }), {}), false);
 });
+
+test("bridge: the day is worded when it is sent, and nothing goes out after the arrive time", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS); await s.putItem("waCfg", { on: true });
+  await waStart(s, BR, "sat", { now: SAT });
+  const sun1am = Date.UTC(2026, 11, 5, 18, 35); // Sunday 00:05 in India
+  const a = await waClaim(s, { max: 1, now: sun1am }); assert.match(a[0].text, /You're serving today \(Sunday 6 Dec\)/);
+  // Ann's lease runs out after her 9:30 AM arrive time: dropped, not sent late
+  assert.deepEqual(await waClaim(s, { now: Date.UTC(2026, 11, 6, 4, 1) }), []);
+  assert.deepEqual(s.items.waRun.skipped.slice(-1), [{ name: "Ann", why: "too late: the bridge was off" }]);
+});
+
+test("bridge: a send reported after the reminder was dropped is still logged", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS); await s.putItem("waCfg", { on: true });
+  await waStart(s, BR, "wed", { now: WED });
+  const cut = Date.UTC(2026, 11, 2, 13, 30); // Wednesday 19:00 in India, Ann's arrive time
+  const a = await waClaim(s, { max: 1, now: cut - 60e3 });
+  await waClaim(s, { now: cut + 11 * 60e3 }); // lease over, past the arrive time: dropped
+  assert.deepEqual(await waDone(s, { key: a[0].key, ok: true, id: "X1" }, cut + 12 * 60e3), { ok: true, late: true });
+  assert.deepEqual([s.items.waLog[a[0].key].status, s.items.waLog[a[0].key].id], ["sent", "X1"]);
+});
+
+test("an unfinished run is closed with a record before the next; a run with nobody shows in Past runs", async () => {
+  const s = mem(roster()); await s.putItem("contacts", CONTACTS); await s.putItem("waCfg", { on: true });
+  await waStart(s, BR, "sat", { now: SAT });
+  await waStart(s, BR, "wed", { now: SAT + 4 * 864e5 }); // the bridge never came: next Wednesday's run
+  const sat = s.items.waRuns.find((r) => r.kind === "sat"); assert.deepEqual(sat.skipped.map((x) => [x.name, x.why]), [["Eve", "turned off"], ["Ann", "not sent: the bridge was off"]]);
+  const s2 = mem({ services: [], slots: [] }); await s2.putItem("waCfg", { on: true });
+  await waStart(s2, BR, "wed", { now: WED }); assert.equal(s2.items.waRuns.length, 1); assert.ok(s2.items.waRun.done);
+});
+
+test("queuing tests never pushes out one the bridge is sending", async () => {
+  const s = mem(roster()); await waQueueTest(s, "919848012345", "first", WED);
+  const c = await waClaim(s, { max: 1, now: WED });
+  for (let i = 1; i <= 12; i++) await waQueueTest(s, "919848012345", "t" + i, WED + i);
+  assert.ok(s.items.waTests.some((x) => x.key === c[0].key)); assert.equal(s.items.waTests.length, 10);
+});
