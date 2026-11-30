@@ -31,7 +31,7 @@ Meta charges for each reminder: a "utility" template, about ₹0.12 each in Indi
    - Body, exactly:
 
      ```
-     Hi {{1}}, this is HCC Roster with a reminder. You're serving {{2}}: {{3}}. To see details or ask for cover, open {{4}} Reply STOP to stop these reminders.
+     Hi {{1}}, this is HCC Roster with a reminder. You're serving {{2}}: {{3}}. Open {{4}} to see details or ask for cover.
      ```
 
    - Sample values:
@@ -61,13 +61,13 @@ Go to https://dash.cloudflare.com, then **Workers & Pages > hcc-roster > Setting
 | `WA_APP_SECRET` | the App secret from step 2.7 |
 | `WA_VERIFY_TOKEN` | any long random text you make up, for step 4 |
 
-Optional:
+Optional, also as type **Secret** (a plain-text value would be removed the next time the app is deployed):
 
 - `WA_TEMPLATE`: if the template has another name.
 - `WA_LANG`: if it isn't `en`.
 - `WA_GRAPH`: the API version, default `v27.0`.
 
-## 4. Webhook (delivery receipts and STOP replies)
+## 4. Webhook (delivery receipts)
 
 In the Meta app, open **WhatsApp > Configuration > Webhook** and choose **Edit**:
 
@@ -97,6 +97,6 @@ The admin screen shows each message: sent, delivered, read, or failed with Meta'
 | 190 or 401 | Token expired or wrong | Make a new one, step 2.6 |
 | 131048 / 131049 | Meta limited the number | Wait a day; keep messages to rostered people only |
 
-A failed message is tried again on the next run, or by **Send … now** on the admin screen. Nobody gets the same reminder twice.
+If there is no connection or Meta is busy, Roster tries again a minute later, up to three times. Other failures stay failed: fix the cause, then use **Send … now** on the admin screen. It sends only to the people who haven't had that reminder. Nobody gets the same reminder twice.
 
-People can turn reminders off in **More > Notifications > WhatsApp reminders**, or by replying STOP. START turns them back on.
+People can turn reminders off in **More > Notifications > WhatsApp reminders**. Replies sent to the number are not read by Roster.

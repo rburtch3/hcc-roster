@@ -29,7 +29,9 @@ export function runDay(kind, today) { const dow = kind === "sat" ? 6 : 3; let d 
 export function waNumber(raw) {
   const s = String(raw || "").trim(), d = s.replace(/\D/g, "");
   if (!d) return "";
-  if (s.startsWith("+") || s.startsWith("00")) { const x = s.startsWith("00") ? d.slice(2) : d; return x.length >= 10 && x.length <= 15 ? x : ""; }
+  if (s.startsWith("+") || s.startsWith("00")) { let x = s.startsWith("00") ? d.slice(2) : d;
+    if (x.length === 13 && x.startsWith("910") && /[6-9]/.test(x[3])) x = "91" + x.slice(3); /* +91 (0) 98765 43210 */
+    return x.length >= 10 && x.length <= 15 ? x : ""; }
   if (d.length === 10 && /^[6-9]/.test(d)) return "91" + d;
   if (d.length === 11 && d[0] === "0" && /^[6-9]/.test(d[1])) return "91" + d.slice(1);
   if (d.length === 12 && d.startsWith("91") && /^[6-9]/.test(d[2])) return d;
@@ -44,20 +46,22 @@ export function waCfgOf(saved) {
   c.on = c.on === true; c.cap = Number.isInteger(c.cap) && c.cap > 0 ? Math.min(c.cap, 500) : WA_DEFAULTS.cap;
   return c;
 }
+/** Settings still missing for sending. (The webhook ones only add delivery receipts.) */
 export function waEnvReady(env) { return ["WA_TOKEN", "WA_PHONE_ID"].filter((k) => !env || !env[k]); }
 
 /**
  * Who gets a reminder in this run, and who doesn't and why. A run covers the published services on today or tomorrow
  * (India time) whose kind is in the run's list (Wednesday: Wed PM; Saturday: Sun AM and Sun PM). One message per person,
- * listing every serve. Skipped: no number, WhatsApp reminders switched off in their settings, replied STOP, sent already.
+ * listing every serve. Skipped: no number, WhatsApp reminders switched off in their settings, sent already.
  */
-export function waDue(state, contacts, cfg, kind, today, log = {}, optOut = {}, appUrl = "", now = today) {
+export function waDue(state, contacts, cfg, kind, today, log = {}, appUrl = "", now = today) {
   const keys = cfg[kind] || [], days = [today, addDays(today, 1)];
   const sv = {}; for (const s of (state && state.services) || []) if (s && s.published !== false && days.includes(s.date) && keys.includes(s.svc)) sv[s.id] = s;
   const times = (state && state.cfg && state.cfg.services) || {}, settings = (state && state.settingsBy) || {};
-  const by = {};
+  const by = {}, draft = {};
   for (const x of (state && state.slots) || []) {
     const s = x && sv[x.sid]; if (!s || !x.person || x.status === "declined" || x.status === "open") continue;
+    if (x.dirty === true) { (draft[x.person] = draft[x.person] || []).push(x); continue; } /* changed and not published yet */
     (by[x.person] = by[x.person] || []).push({ x, s });
   }
   const items = [], skipped = [];
@@ -66,13 +70,14 @@ export function waDue(state, contacts, cfg, kind, today, log = {}, optOut = {}, 
     const runDate = serves[0].s.date, key = kind + ":" + runDate + ":" + name, c = (contacts && contacts[name]) || {};
     const to = waNumber(c.whatsapp) || waNumber(c.phone);
     const why = settings[name] && settings[name].wa === false ? "turned off" : !to ? (c.whatsapp || c.phone ? "number not usable" : "no number")
-      : optOut[to] ? "replied STOP" : log[key] && log[key].status !== "failed" ? "sent already" : "";
+      : log[key] && log[key].status !== "failed" ? "sent already" : "";
     const list = serves.map(({ x, s }) => { const t = times[s.svc] || {}; return flat((t.name || s.svc) + ": " + (x.role || "Serving") + ", " + (x.team || "") + (t.call ? ", arrive " + t.call : "") + (t.time && t.time !== t.call ? ", starts " + t.time : "")); });
     // "now" is the real date in India: a run sent early by an admin says "on Wednesday 2 Dec", not "today"
     const when = [...new Set(serves.map(({ s }) => s.date))].map((d) => d === now ? "today (" + dayName(d) + ")" : d === addDays(now, 1) ? "tomorrow (" + dayName(d) + ")" : "on " + dayName(d)).join(" and ");
     const item = { key, name, to, serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat((appUrl || "") + "/vol/sched")] };
     if (why) skipped.push({ ...item, why }); else items.push(item);
   }
+  for (const name of Object.keys(draft).sort()) if (!by[name]) skipped.push({ key: "", name, to: "", serves: [], params: [], why: "not published yet" });
   return { kind, today, items, skipped };
 }
 
@@ -107,40 +112,69 @@ export async function waStart(store, env, kind, { now = Date.now(), by = "schedu
   const cur = await store.getItem("waRun"); if (cur && cur.pending && cur.pending.length && now - cur.at < 6 * 3600e3) return { skippedRun: "a run is still sending" };
   // the timer runs on the day itself; an admin's "send now" sends the coming Wednesday's (or Saturday's)
   const today = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : istDate(now), state = await readState(store), log = (await store.getItem("waLog")) || {};
-  const due = waDue(state, (await store.getItem("contacts")) || {}, cfg, kind, today, log, (await store.getItem("waOptOut")) || {}, env.APP_URL || "", istDate(now));
+  const due = waDue(state, (await store.getItem("contacts")) || {}, cfg, kind, today, log, env.APP_URL || "", istDate(now));
   const items = due.items.slice(0, cfg.cap);
   const run = { id: kind + ":" + today + ":" + now, kind, today, at: now, by, pending: items, sent: 0, failed: 0,
     skipped: due.skipped.map((s) => ({ name: s.name, why: s.why })).concat(due.items.slice(cfg.cap).map((s) => ({ name: s.name, why: "over the limit of " + cfg.cap }))) };
   await store.putItem("waRun", run);
+  const old = (await store.getItem("waLog")) || {}, cut = Object.keys(prune({ ...old }, now)).length; /* drop entries older than KEEP_DAYS, once per run */
+  if (cut !== Object.keys(old).length) await store.putItem("waLog", prune(old, now));
   return run;
 }
-/** Sends the next batch of the run in progress. Returns { more } so the caller can come back for the rest. */
+/* a failure worth trying again a minute later: no connection, Meta busy, or a rate limit */
+const AGAIN = (r) => r.code === "network" || (typeof r.code === "number" && r.code >= 500 && r.code < 600) || [4, 80007, 130429, 131056].includes(r.code);
+const TRIES = 3, BUSY_MS = 5 * 60_000;
+/**
+ * Sends the next batch of the run in progress. Returns { more } so the caller can come back for the rest.
+ * Each person's log entry is written on its own (patchItem), so delivery receipts arriving meanwhile are not lost, and
+ * read again just before sending, so nobody is sent twice. While a batch is sending, another call waits its turn.
+ */
 export async function waContinue(store, env, { now = Date.now(), fetchFn = fetch } = {}) {
   const run = await store.getItem("waRun"); if (!run || !run.pending || !run.pending.length) return { more: false };
-  const log = prune((await store.getItem("waLog")) || {}, now), batch = run.pending.slice(0, BATCH);
+  if (run.busyUntil && run.busyUntil > now) return { more: true };
+  run.busyUntil = now + BUSY_MS; await store.putItem("waRun", run);
+  const batch = run.pending.slice(0, BATCH), again = [];
   for (const it of batch) {
-    if (log[it.key] && log[it.key].status !== "failed") continue; // sent by an earlier try: never twice
-    const r = await waSend(env, waBody(it.to, it.params, env), fetchFn);
-    log[it.key] = { day: run.today, name: it.name, to: it.to, run: run.id, at: now, status: r.ok ? "sent" : "failed", id: r.id || "", code: r.code || "", error: r.error || "" };
+    const had = ((await store.getItem("waLog")) || {})[it.key];
+    if (had && had.status !== "failed") continue; // sent by an earlier try: never twice
+    const r = await waSend(env, waBody(it.to, it.params, env), fetchFn), tries = (it.tries || 0) + 1;
+    if (!r.ok && AGAIN(r) && tries < TRIES) { again.push({ ...it, tries }); continue; }
+    await patch(store, "waLog", it.key, { day: run.today, name: it.name, to: it.to, run: run.id, at: now, status: r.ok ? "sent" : "failed", id: r.id || "", code: r.code || "", error: r.error || "", tries });
     if (r.ok) run.sent++; else run.failed++;
-    await store.putItem("waLog", log); // after each send, so a crash can't send it again
   }
-  run.pending = run.pending.slice(batch.length);
+  run.pending = run.pending.slice(batch.length).concat(again); delete run.busyUntil;
   if (!run.pending.length) { run.done = now; const runs = (await store.getItem("waRuns")) || []; runs.unshift({ id: run.id, kind: run.kind, today: run.today, at: run.at, done: now, by: run.by, sent: run.sent, failed: run.failed, skipped: run.skipped }); await store.putItem("waRuns", runs.slice(0, 20)); }
   await store.putItem("waRun", run);
   return { more: run.pending.length > 0 };
 }
+/** One entry of an object kept under k, without rewriting the others (the Durable Object's patchItem when there is one). */
+async function patch(store, k, name, v) {
+  if (typeof store.patchItem === "function") return store.patchItem(k, name, v);
+  const all = (await store.getItem(k)) || {}; if (v === null) delete all[name]; else all[name] = v; await store.putItem(k, all);
+}
 
-/* ---------- webhook: delivery status and STOP / START replies ---------- */
+/* ---------- webhook: delivery receipts ---------- */
 
 async function hmacHex(secret, text) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function same(a, b) { if (a.length !== b.length) return false; let x = 0; for (let i = 0; i < a.length; i++) x |= a.charCodeAt(i) ^ b.charCodeAt(i); return x === 0; }
-const STOP = /^\s*(stop|unsubscribe|cancel|stop reminders)\s*[.!]*\s*$/i, START = /^\s*(start|subscribe|resume)\s*[.!]*\s*$/i;
 
-/** /api/wa/hook: Meta's webhook. GET answers the one-time check; POST takes delivery receipts and replies. */
+/** Delivery receipts: sent, delivered, read or failed with Meta's reason, on each person's log entry. */
+export async function waHookApply(store, statuses) {
+  const log = (await store.getItem("waLog")) || {}; let changed = false; const rank = { sent: 1, delivered: 2, read: 3 };
+  for (const s of statuses) {
+    const k = Object.keys(log).find((x) => log[x].id && log[x].id === s.id); if (!k) continue;
+    if (s.status === "failed") { const er = (s.errors || [])[0] || {}; log[k].status = "failed"; log[k].code = er.code || ""; log[k].error = String((er.error_data && er.error_data.details) || er.message || er.title || "").slice(0, 200); changed = true; }
+    else if (rank[s.status] && rank[s.status] > (rank[log[k].status] || 0)) { log[k].status = s.status; changed = true; }
+  }
+  if (changed) await store.putItem("waLog", log);
+}
+/** Saves admin settings in one step (two quick changes in a row can't undo each other). */
+export async function waCfgPatch(store, partial) { const cfg = waCfgOf({ ...waCfgOf(await store.getItem("waCfg")), ...(partial || {}) }); await store.putItem("waCfg", cfg); return cfg; }
+
+/** /api/wa/hook: Meta's webhook. GET answers the one-time check; POST takes delivery receipts. Messages people send are ignored. */
 export async function handleWaHook(request, store, env, fetchFn = fetch) {
   const url = new URL(request.url);
   if (request.method === "GET") {
@@ -153,27 +187,10 @@ export async function handleWaHook(request, store, env, fetchFn = fetch) {
   const sig = (request.headers.get("x-hub-signature-256") || "").replace(/^sha256=/, "");
   if (!sig || !same(sig, await hmacHex(env.WA_APP_SECRET, raw))) return new Response("Bad signature", { status: 401 });
   let b; try { b = JSON.parse(raw); } catch { return new Response("Bad JSON", { status: 400 }); }
-  const log = (await store.getItem("waLog")) || {}, opt = (await store.getItem("waOptOut")) || {};
-  let logChanged = false, optChanged = false; const replies = [];
-  for (const e of (b && b.entry) || []) for (const ch of e.changes || []) {
-    const v = ch.value || {};
-    for (const s of v.statuses || []) { // sent, delivered, read, failed
-      const k = Object.keys(log).find((x) => log[x].id && log[x].id === s.id); if (!k) continue;
-      const rank = { sent: 1, delivered: 2, read: 3 }; const cur = log[k].status;
-      if (s.status === "failed") { log[k].status = "failed"; const er = (s.errors || [])[0] || {}; log[k].code = er.code || ""; log[k].error = String(er.title || er.message || "").slice(0, 200); logChanged = true; }
-      else if (rank[s.status] && (rank[s.status] > (rank[cur] || 0))) { log[k].status = s.status; logChanged = true; }
-    }
-    for (const m of v.messages || []) {
-      const from = String(m.from || "").replace(/\D/g, ""), text = m.type === "text" && m.text ? String(m.text.body || "") : m.type === "button" && m.button ? String(m.button.text || "") : "";
-      if (!from) continue;
-      if (STOP.test(text) && !opt[from]) { opt[from] = { at: Date.now() }; optChanged = true; replies.push([from, "You won't get Roster reminders on WhatsApp any more. Reply START to turn them back on."]); }
-      else if (START.test(text) && opt[from]) { delete opt[from]; optChanged = true; replies.push([from, "Roster reminders are back on. Reply STOP to turn them off."]); }
-    }
-  }
-  if (logChanged) await store.putItem("waLog", log);
-  if (optChanged) await store.putItem("waOptOut", opt);
-  // a reply inside the 24 hours after they wrote is a free service message
-  if (env.WA_TOKEN && env.WA_PHONE_ID) for (const [to, body] of replies) await waSend(env, { messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { body } }, fetchFn);
+  const statuses = [];
+  for (const e of (b && b.entry) || []) for (const ch of e.changes || []) statuses.push(...((ch.value || {}).statuses || []));
+  // the Durable Object applies it in one step, so a send going on at the same time can't undo it
+  if (statuses.length) { if (typeof store.waHookApply === "function") await store.waHookApply(statuses); else await waHookApply(store, statuses); }
   return new Response("ok", { status: 200 });
 }
 
@@ -182,16 +199,15 @@ export async function handleWaAdmin(request, store, env, { now = Date.now() } = 
   const url = new URL(request.url), j = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   if (request.method === "PUT") {
     let b; try { b = await request.json(); } catch { return j({ ok: false, error: "Bad JSON" }, 400); }
-    const cfg = waCfgOf({ ...waCfgOf(await store.getItem("waCfg")), ...(b && b.cfg) }); await store.putItem("waCfg", cfg); return j({ ok: true, cfg });
+    const part = b && b.cfg && typeof b.cfg === "object" ? b.cfg : {};
+    const cfg = typeof store.waCfgPatch === "function" ? await store.waCfgPatch(part) : await waCfgPatch(store, part); return j({ ok: true, cfg });
   }
   if (request.method !== "GET") return j({ ok: false }, 405);
   const cfg = waCfgOf(await store.getItem("waCfg")), state = await readState(store), contacts = (await store.getItem("contacts")) || {};
-  const log = (await store.getItem("waLog")) || {}, opt = (await store.getItem("waOptOut")) || {}, today = istDate(now);
+  const log = (await store.getItem("waLog")) || {}, today = istDate(now);
   // the next Wednesday morning and Saturday night runs, as they would go out if they ran now for that day
-  const peek = (kind, day) => { const r = waDue(state, contacts, cfg, kind, day, log, opt, env.APP_URL || url.origin, today); return { day, items: r.items.map((i) => ({ name: i.name, to: i.to, serves: i.serves })), skipped: r.skipped.map((s) => ({ name: s.name, why: s.why })) }; };
+  const peek = (kind, day) => { const r = waDue(state, contacts, cfg, kind, day, log, env.APP_URL || url.origin, today); return { day, items: r.items.map((i) => ({ name: i.name, to: i.to, serves: i.serves })), skipped: r.skipped.map((s) => ({ name: s.name, why: s.why })) }; };
   const recent = Object.keys(log).map((k) => ({ key: k, ...log[k] })).sort((a, b) => b.at - a.at).slice(0, 80);
-  const names = {}; for (const n of Object.keys(contacts)) { const t = waNumber(contacts[n].whatsapp) || waNumber(contacts[n].phone); if (t) names[t] = n; }
   return j({ cfg, missing: waEnvReady(env), hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: env.WA_TEMPLATE || "serve_reminder",
-    wed: peek("wed", runDay("wed", today)), sat: peek("sat", runDay("sat", today)), run: await store.getItem("waRun"), runs: (await store.getItem("waRuns")) || [], recent,
-    optOut: Object.keys(opt).map((t) => ({ to: t, name: names[t] || "", at: opt[t].at })) });
+    wed: peek("wed", runDay("wed", today)), sat: peek("sat", runDay("sat", today)), run: await store.getItem("waRun"), runs: (await store.getItem("waRuns")) || [], recent });
 }

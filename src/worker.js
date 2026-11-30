@@ -6,7 +6,7 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
-import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate } from "./wa.js";
+import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate, waHookApply, waCfgPatch } from "./wa.js";
 
 const MAX = 1_000_000;
 const MAX_CONTACTS = 200_000;
@@ -31,12 +31,17 @@ export class RosterStore extends DurableObject {
   async waRunNow(kind, opts = {}) {
     const run = await waStart(this, this.env, kind, opts);
     if (run.skippedRun) return { ok: false, why: run.skippedRun };
+    // the alarm is set first: if this call is cut off mid-batch, the alarm carries on with the rest
+    await this.ctx.storage.setAlarm(Date.now() + 60_000);
     await this.waPump();
     const cur = await this.getItem("waRun");
     return { ok: true, total: run.pending.length, sent: cur.sent, failed: cur.failed, left: cur.pending.length, skipped: run.skipped.length };
   }
-  async waPump() { const r = await waContinue(this, this.env); if (r.more) await this.ctx.storage.setAlarm(Date.now() + 60_000); }
+  async waPump() { const r = await waContinue(this, this.env); if (r.more) await this.ctx.storage.setAlarm(Date.now() + 60_000); else await this.ctx.storage.deleteAlarm(); }
   async alarm() { await this.waPump(); }
+  /* the webhook's and the settings' changes, each in one step inside the store */
+  async waHookApply(statuses) { return waHookApply(this, statuses); }
+  async waCfgPatch(partial) { return waCfgPatch(this, partial); }
 }
 
 /**
@@ -54,7 +59,7 @@ async function handleWa(request, env, store, url) {
     return json(await store.waRunNow(b.kind, { by: "admin", force: true, day: runDay(b.kind, istDate()) }));
   }
   if (url.pathname === "/api/wa/test") {
-    const missing = waEnvReady(env); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
+    const missing = waEnvReady(env, true); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
     const to = waNumber(b.to); if (!to) return json({ ok: false, error: "That number doesn't look right." }, 400);
     const r = await waSend(env, waBody(to, ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", (env.APP_URL || url.origin) + "/vol/sched"], env));
     return json(r, r.ok ? 200 : 502);
