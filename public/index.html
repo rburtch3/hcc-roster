@@ -3940,6 +3940,19 @@ var baseAdminMore29 = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(o){ var r = baseAdminMore29(o); if (!r || !r.body || !isAdmin()) return r;
   r.body = r.body.replace(row("Invite people", "A link to post in your WhatsApp groups", "push", "invite"), row("Invite people", "A link to post in your WhatsApp groups", "push", "invite") + row("WhatsApp reminders", "Wednesday and Saturday messages to who serves", "push", "waAdmin")); return r; };
 
+/* ---------- "Request Coverage" button in the WhatsApp reminder (Dec 1) ----------
+   Owner: add buttons to the WhatsApp message, "See More Details" and "Request Coverage". The reminder template has two
+   link buttons: the short address, and the short address with ?cover=1. That one opens My requests with the list of
+   your coming serves to pick the one you need cover for; if you have to sign in first, it opens once you're in. */
+var COVER_NEXT = /[?&]cover=1/.test(location.search);
+try { if (COVER_NEXT) sessionStorage.setItem("roster.cover", "1"); else COVER_NEXT = sessionStorage.getItem("roster.cover") === "1"; } catch (e) {}
+var baseRender30 = render;
+render = function(){
+  if (COVER_NEXT && loaded && HUBME && hubName()) { COVER_NEXT = false; try { sessionStorage.removeItem("roster.cover"); } catch (e) {}
+    fixView(); /* the right view first (a team leader's is the leader view), so the screen set here stays */
+    S.tab[S.view] = "more"; S.stack = [{ s: "myReqs" }]; S.sheet = { s: "newReq" }; }
+  return baseRender30(); };
+
 /* ---------- What you typed stays typed (Nov 18) ----------
    Every redraw rebuilds the screen from saved data. A "that phone number looks too short" message, a search box on
    the same screen, or new data arriving from the server used to throw away whatever was in the other boxes. Now a
