@@ -76,7 +76,8 @@ async function handleWa(request, env, store, url) {
   }
   if (url.pathname === "/api/wa/test") {
     const to = waNumber(b.to); if (!to) return json({ ok: false, error: "That number doesn't look right." }, 400);
-    const sample = { params: ["Test", "tomorrow (Sunday)", "Sunday Morning: Usher, Ushers, arrive 9:30 AM", appLink(env.APP_URL || url.origin)], serves: ["Sunday Morning: Usher, Ushers, arrive 9:30 AM"] };
+    const lines = ["Sunday Morning: Usher, Ushers | Please arrive 9:30 AM, starts 10:00 AM", "Sunday Evening: Altar Worker (Man), Altar Workers | Please arrive 5:30 PM, starts 6:00 PM"];
+    const sample = { params: ["Test", "tomorrow (Sunday)", ...lines], serves: lines, link: appLink(env.APP_URL || url.origin) };
     const via = waVia(env, waCfgOf(await store.getItem("waCfg")));
     if (via === "bridge") { await store.waQueueTest(to, waText(sample)); return json({ ok: true, queued: true }); }
     const missing = waEnvReady(env); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);

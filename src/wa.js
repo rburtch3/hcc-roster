@@ -8,7 +8,9 @@
 //   WA_PHONE_ID     the "Phone number ID" of the business number (not the number itself)
 //   WA_APP_SECRET   secret: the Meta app's App Secret, to check that webhook calls really come from Meta
 //   WA_VERIFY_TOKEN secret: any random text, typed again in Meta's webhook setup
-//   WA_TEMPLATE     optional, default "serve_reminder"; WA_LANG optional, default "en"; WA_GRAPH optional, default "v27.0"
+//   WA_TEMPLATE_1   optional, default "serve_reminder_1": the template for one service ({{1}} name, {{2}} day, {{3}} the service line)
+//   WA_TEMPLATE_2   optional, default "serve_reminder_2": the template for two services ({{3}} and {{4}}, one line each)
+//   WA_LANG optional, default "en"; WA_GRAPH optional, default "v27.0"
 //   APP_URL         optional, the app's address for the link in the message
 
 export const WA_CRON = { "30 2 * * 3": "wed", "0 14 * * 6": "sat" }; // 08:00 IST Wednesday, 19:30 IST Saturday
@@ -78,7 +80,7 @@ function cutoffOf(date, call) {
 export function waText(it, now) {
   const when = it.dates && now ? whenText(it.dates, istDate(now)) : it.params[1];
   return "Hi " + it.params[0] + ", this is HCC Roster with a reminder.\nYou're serving " + when + ":\n" + (it.serves || []).map((s) => "• " + s).join("\n")
-    + "\n\nSee details or ask for cover: " + it.params[3];
+    + "\n\nSee more details or ask for cover: " + (it.link || SHORT_URL);
 }
 /** Settings still missing for sending. (The webhook ones only add delivery receipts.) */
 export function waEnvReady(env) { return ["WA_TOKEN", "WA_PHONE_ID"].filter((k) => !env || !env[k]); }
@@ -105,20 +107,38 @@ export function waDue(state, contacts, cfg, kind, today, log = {}, appUrl = "", 
     const to = waNumber(c.whatsapp) || waNumber(c.phone);
     const why = settings[name] && settings[name].wa === false ? "turned off" : !to ? (c.whatsapp || c.phone ? "number not usable" : "no number")
       : log[key] && log[key].status !== "failed" ? "sent already" : "";
-    const list = serves.map(({ x, s }) => { const t = times[s.svc] || {}; return flat((t.name || s.svc) + ": " + (x.role || "Serving") + ", " + (x.team || "") + (t.call ? ", arrive " + t.call : "") + (t.time && t.time !== t.call ? ", starts " + t.time : "")); });
+    const list = serveLines(serves, times);
     // "now" is the real date in India: a run sent early by an admin says "on Wednesday 2 Dec", not "today"
     const dates = [...new Set(serves.map(({ s }) => s.date))], when = whenText(dates, now);
-    const item = { key, name, to, dates, cutoff: cutoffOf(serves[0].s.date, (times[serves[0].s.svc] || {}).call), serves: list, params: [flat(name), flat(when), flat(list.join("; ")), flat(appLink(appUrl))] };
+    const item = { key, name, to, dates, cutoff: cutoffOf(serves[0].s.date, (times[serves[0].s.svc] || {}).call), serves: list, link: appLink(appUrl), params: [flat(name), flat(when), ...fit(list)] };
     if (why) skipped.push({ ...item, why }); else items.push(item);
   }
   for (const name of Object.keys(draft).sort()) if (!by[name]) skipped.push({ key: "", name, to: "", serves: [], params: [], why: "not published yet" });
   return { kind, today, items, skipped };
 }
 
+/** One line per service, e.g. "Sunday Morning: Usher, Ushers | Please arrive 9:30 AM, starts 10:00 AM". Two spots at
+    the same service share its line, joined by " & ". */
+export function serveLines(serves, times) {
+  const out = [], at = {};
+  for (const { x, s } of serves) {
+    const k = s.date + "|" + s.svc, spot = flat((x.role || "Serving") + (x.team ? ", " + x.team : ""));
+    if (at[k] !== undefined) { out[at[k]].spots.push(spot); continue; }
+    at[k] = out.length; out.push({ t: times[s.svc] || {}, svc: s.svc, spots: [spot] });
+  }
+  return out.map(({ t, svc, spots }) => {
+    const when = t.call ? "Please arrive " + t.call + (t.time && t.time !== t.call ? ", starts " + t.time : "") : t.time ? "Starts " + t.time : "";
+    return flat((t.name || svc) + ": " + spots.join(" & ") + (when ? " | " + when : ""));
+  });
+}
+/** The template has room for one or two service lines: a third (only if the admin adds more services to a run) joins the second. */
+function fit(list) { return list.length <= 2 ? list.map(flat) : [flat(list[0]), flat(list.slice(1).join(" · "))]; }
+/** The template for this many parameters: name and day, then one or two service lines. */
+export function waTemplate(params, env) { return (params || []).length >= 4 ? (env && env.WA_TEMPLATE_2) || "serve_reminder_2" : (env && env.WA_TEMPLATE_1) || "serve_reminder_1"; }
 /** The Cloud API request for one reminder. */
 export function waBody(to, params, env) {
   return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "template",
-    template: { name: (env && env.WA_TEMPLATE) || "serve_reminder", language: { code: (env && env.WA_LANG) || "en" },
+    template: { name: waTemplate(params, env), language: { code: (env && env.WA_LANG) || "en" },
       components: [{ type: "body", parameters: params.map((t) => ({ type: "text", text: flat(t).slice(0, 1000) })) }] } };
 }
 // WA_API_BASE is only for local tests against a stand-in server
@@ -298,6 +318,6 @@ export async function handleWaAdmin(request, store, env, { now = Date.now() } = 
   const peek = (kind, day) => { const r = waDue(state, contacts, cfg, kind, day, log, env.APP_URL || url.origin, today); return { day, items: r.items.map((i) => ({ name: i.name, to: i.to, serves: i.serves })), skipped: r.skipped.map((s) => ({ name: s.name, why: s.why })) }; };
   const recent = Object.keys(log).map((k) => ({ key: k, ...log[k] })).sort((a, b) => b.at - a.at).slice(0, 80);
   return j({ cfg, missing: waMissing(env, cfg), via: waVia(env, cfg), can: { cloud: !!(env.WA_TOKEN && env.WA_PHONE_ID), bridge: !!env.WA_BRIDGE_TOKEN }, bridge: await store.getItem("waBridge"), tests: ((await store.getItem("waTests")) || []).length,
-    hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: env.WA_TEMPLATE || "serve_reminder",
+    hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: waTemplate([1, 2, 3], env) + " and " + waTemplate([1, 2, 3, 4], env),
     wed: peek("wed", runDay("wed", today)), sat: peek("sat", runDay("sat", today)), run: liveRun(await store.getItem("waRun"), now), runs: (await store.getItem("waRuns")) || [], recent });
 }

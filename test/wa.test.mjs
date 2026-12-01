@@ -52,7 +52,7 @@ test("an admin's send-now on a Monday sends the coming Wednesday's", async () =>
 test("Wednesday run: who serves tonight, published only, not declined or open, no number skipped", () => {
   const r = waDue(roster(), CONTACTS, waCfgOf({}), "wed", "2026-12-02", {}, "https://roster.test");
   assert.deepEqual(r.items.map((i) => [i.name, i.to]), [["Ann", "919848012345"], ["Bo", "919988776655"]]);
-  assert.deepEqual(r.items[0].params, ["Ann", "today (Wednesday 2 Dec)", "Wednesday Evening: Singer, Worship, arrive 7:00 PM, starts 7:30 PM", "https://roster.test"]);
+  assert.deepEqual(r.items[0].params, ["Ann", "today (Wednesday 2 Dec)", "Wednesday Evening: Singer, Worship | Please arrive 7:00 PM, starts 7:30 PM"]);
   assert.equal(r.skipped.length, 0);
 });
 
@@ -60,7 +60,7 @@ test("Saturday run: one message per person for Sunday morning and evening; draft
   const r = waDue(roster(), CONTACTS, waCfgOf({}), "sat", "2026-12-05", {}, "");
   assert.deepEqual(r.items.map((i) => i.name), ["Ann"]);
   assert.equal(r.items[0].params[1], "tomorrow (Sunday 6 Dec)");
-  assert.equal(r.items[0].params[2], "Sunday Morning: Singer, Worship, arrive 9:30 AM, starts 10:00 AM; Sunday Evening: Guitar, Worship, arrive 6:00 PM, starts 7:00 PM");
+  assert.deepEqual(r.items[0].params.slice(2), ["Sunday Morning: Singer, Worship | Please arrive 9:30 AM, starts 10:00 AM", "Sunday Evening: Guitar, Worship | Please arrive 6:00 PM, starts 7:00 PM"]);
   assert.deepEqual(r.skipped.map((s) => [s.name, s.why]), [["Eve", "turned off"]]);
   // Saturday Cleanup only when the admin adds it to the Saturday run
   const c = waDue(roster(), CONTACTS, waCfgOf({ sat: ["Sat Cleanup", "Sun AM", "Sun PM"] }), "sat", "2026-12-05", {}, "");
@@ -77,7 +77,9 @@ test("no number, an unusable number and already sent are skipped with a reason",
 
 test("the Cloud API request is an approved template with flat text parameters", () => {
   const b = waBody("919848012345", ["Ann", "today", "a\nb\tc   d"], ENV);
-  assert.equal(b.type, "template"); assert.equal(b.template.name, "serve_reminder"); assert.equal(b.template.language.code, "en");
+  assert.equal(b.type, "template"); assert.equal(b.template.name, "serve_reminder_1"); assert.equal(b.template.language.code, "en");
+  assert.equal(waBody("1", ["Ann", "today", "x", "y"], ENV).template.name, "serve_reminder_2");
+  assert.equal(waBody("1", ["Ann", "today", "x", "y"], { ...ENV, WA_TEMPLATE_2: "two" }).template.name, "two");
   assert.deepEqual(b.template.components[0].parameters.map((p) => p.text), ["Ann", "today", "a b c d"]);
   assert.equal(waBody("1", [], { ...ENV, WA_TEMPLATE: "x", WA_LANG: "en_US" }).template.language.code, "en_US");
 });
@@ -201,7 +203,7 @@ test("which way reminders go: the bridge for testing, the Cloud API once it is s
 
 test("the bridge's message is plain text with each serve on its own line", () => {
   const it = waDue(roster(), CONTACTS, waCfgOf({}), "sat", "2026-12-05", {}, "https://roster.test").items[0];
-  assert.equal(waText(it), "Hi Ann, this is HCC Roster with a reminder.\nYou're serving tomorrow (Sunday 6 Dec):\n• Sunday Morning: Singer, Worship, arrive 9:30 AM, starts 10:00 AM\n• Sunday Evening: Guitar, Worship, arrive 6:00 PM, starts 7:00 PM\n\nSee details or ask for cover: https://roster.test");
+  assert.equal(waText(it), "Hi Ann, this is HCC Roster with a reminder.\nYou're serving tomorrow (Sunday 6 Dec):\n• Sunday Morning: Singer, Worship | Please arrive 9:30 AM, starts 10:00 AM\n• Sunday Evening: Guitar, Worship | Please arrive 6:00 PM, starts 7:00 PM\n\nSee more details or ask for cover: https://roster.test");
 });
 
 test("bridge run: the run waits for the bridge, which collects each reminder once, and reports how it went", async () => {
@@ -280,4 +282,13 @@ test("links in reminders use the short church address (a redirect that keeps no 
   assert.equal(appLink("https://roster.hyderabadchristiancenter.com"), "https://roster.hyderabadchristiancenter.com");
   assert.equal(appLink("https://hcc-roster.flat-glade-359b.workers.dev"), "https://hcc-roster.flat-glade-359b.workers.dev/vol/sched");
   assert.equal(appLink(""), "https://roster.hyderabadchristiancenter.com");
+});
+
+test("two spots at one service share a line; a time with no arrive time says Starts", () => {
+  const svc = (sid, date, svc) => ({ id: sid, date, svc });
+  const st = { services: [svc("w1", "2026-12-02", "Wed PM")], cfg: { services: { "Wed PM": { name: "Wednesday Evening", time: "8:00 PM" } } },
+    slots: [{ sid: "w1", person: "Ann", role: "Worship Lead", team: "Song Service" }, { sid: "w1", person: "Ann", role: "Door Unlock", team: "Facilities" }] };
+  const it = waDue(st, { Ann: { phone: "9848012345" } }, waCfgOf({}), "wed", "2026-12-02").items[0];
+  assert.deepEqual(it.params.slice(2), ["Wednesday Evening: Worship Lead, Song Service & Door Unlock, Facilities | Starts 8:00 PM"]);
+  assert.equal(waBody(it.to, it.params, ENV).template.name, "serve_reminder_1");
 });

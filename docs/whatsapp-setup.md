@@ -60,23 +60,41 @@ When the Cloud API is set up too, the admin screen lets you choose which one sen
    - Verify the number with the code Meta texts to it.
    - Copy the **Phone number ID** (the long number on that page, not the phone number). This is `WA_PHONE_ID`.
 4. In **WhatsApp Manager > Payment settings**, add a card.
-5. In **WhatsApp Manager > Message templates**, choose **Create template**:
-   - Category: **Utility**.
-   - Name: `serve_reminder`.
-   - Language: **English** (code `en`).
-   - Body, exactly:
+5. In **WhatsApp Manager > Message templates** (https://business.facebook.com/wa/manage/message-templates/), create **two** templates. A reminder covers one service (Wednesday) or two (Sunday morning and evening), and a template can't put a new line inside a filled-in value, so each service line is its own line in the template.
+
+   For both: Category **Utility**, Language **English** (code `en`), and one **Visit website** button, **Static** URL: `See More Details` → `https://roster.hyderabadchristiancenter.com`
+
+   **`serve_reminder_1`**, body exactly:
 
      ```
-     Hi {{1}}, this is HCC Roster with a reminder. You're serving {{2}}: {{3}}. Open {{4}} to see details or ask for cover.
+     Hi {{1}}, this is HCC Roster with a reminder.
+     You're serving {{2}}:
+     {{3}}
+     To see more details or ask for cover, tap below.
      ```
 
-   - Sample values:
+   Sample values:
+     - {{1}} `Ravi`
+     - {{2}} `today (Wednesday 2 Dec)`
+     - {{3}} `Wednesday Evening: Usher, Ushers | Please arrive 7:00 PM, starts 8:00 PM`
+
+   **`serve_reminder_2`**, body exactly:
+
+     ```
+     Hi {{1}}, this is HCC Roster with a reminder.
+     You're serving {{2}}:
+     {{3}}
+     {{4}}
+     To see more details or ask for cover, tap below.
+     ```
+
+   Sample values:
      - {{1}} `Ravi`
      - {{2}} `tomorrow (Sunday 6 Dec)`
-     - {{3}} `Sunday Morning: Usher, Ushers, arrive 9:30 AM, starts 10:00 AM`
-     - {{4}} `https://roster.hyderabadchristiancenter.com`
-   - Button: add one **Visit website** button, **Static** URL: `See More Details` → `https://roster.hyderabadchristiancenter.com`
-   - Submit. Approval usually takes minutes to a day.
+     - {{3}} `Sunday Morning: Usher, Ushers | Please arrive 9:30 AM, starts 10:00 AM`
+     - {{4}} `Sunday Evening: Altar Worker (Man), Altar Workers | Please arrive 5:30 PM, starts 6:00 PM`
+
+   Submit both. Approval usually takes minutes to a day. Two spots at the same service share one line, joined by " & ".
 6. Create a token that does not expire:
    1. Go to **Business settings > Users > System users > Add**, with role Admin.
    2. Choose **Assign assets**: the app (full control) and the WhatsApp account (full control).
@@ -100,7 +118,7 @@ Go to https://dash.cloudflare.com, then **Workers & Pages > hcc-roster > Setting
 
 Optional, also as type **Secret** (a plain-text value would be removed the next time the app is deployed):
 
-- `WA_TEMPLATE`: if the template has another name.
+- `WA_TEMPLATE_1`, `WA_TEMPLATE_2`: if the templates have other names.
 - `WA_LANG`: if it isn't `en`.
 - `WA_GRAPH`: the API version, default `v27.0`.
 
