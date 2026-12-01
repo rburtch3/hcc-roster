@@ -4290,6 +4290,479 @@ function loadGsLink(){ if (GS_LINK || gsLinkBusy) return; gsLinkBusy = true;
     .then(function(j){ gsLinkBusy = false; if (!j) return; GS_LINK = { url: /^https:\/\/docs\.google\.com\//.test(j.url || "") ? j.url : "", title: j.title || "" };
       if (GS_LINK.url) { render.same = true; render(); } }); }
 
+/* ---------- Grid: the roster like the old Google Sheet, on a laptop (Dec 1) ----------
+   Owner: "can you create a view for the laptop that saves to the same DB as the app itself. Make the laptop view easy
+   like Google Sheets, so that leaders can edit quickly and efficiently". Admins and team leaders get Grid on a wide
+   screen (900px and up): one tab per service like the old "HCC Roster" sheet, team and role down the left (repeated
+   roles numbered), one column per date. Type a name to fill a spot, Delete to leave it open, copy and paste with
+   Google Sheets, undo and redo. Every edit is the same change Fill a spot makes (person, status, draft mark) and
+   saves through the same save as the rest of Roster, so it is a draft until Publish. Team leaders change only their
+   own teams' rows. Volunteers never see it. */
+var GRID = { tab: LS.get("roster.gridTab") || "", start: null, weeks: 12, mine: LS.get("roster.gridMine") !== "0",
+  cur: null, end: null, edit: null, undo: [], redo: [], sx: 0, sy: 0, sig: "", drag: false, clear: null };
+var GI = null; /* what the grid on screen shows: tabs, columns (services), rows, cells, and the cells' elements */
+var GRID_WIDE = 900;
+(function(){ var st = document.createElement("style"); st.textContent =
+  'body.gridOn .screen{left:0;right:0;width:auto;transform:none;box-shadow:none}'
+  + 'body.gridOn #body{padding:0;overflow:hidden;display:flex;flex-direction:column}'
+  + 'body.gridOn .sheet-bg{align-items:center;justify-content:center}'
+  + 'body.gridOn .sheet{width:460px;max-width:calc(100% - 32px);max-height:84vh;border-radius:16px;padding-bottom:20px}'
+  + 'body.gridOn .sheet .grab{display:none}'
+  + 'body.gridOn .toast{left:auto;right:24px;bottom:44px;max-width:520px}'
+  + '.ghd{flex:none;display:flex;align-items:center;gap:14px;min-height:48px;padding:0 16px;border-bottom:1px solid var(--line);background:#fff}'
+  + '.ghd .gtitle{font:600 17px/22px var(--font)}.ghd .gtitle span{font-weight:400;color:var(--muted)}'
+  + '.gnav{display:flex;gap:2px;margin-left:8px}.gnav button{border:0;background:none;color:var(--ink);font:500 14px/18px var(--font);padding:6px 10px;border-radius:8px;cursor:pointer}'
+  + '.gnav button:hover{background:var(--track)}.gnav .dot{display:inline-block;min-width:16px;height:16px;margin-left:4px;padding:0 4px;border-radius:99px;background:var(--badge);color:#fff;font:600 11px/16px var(--font);text-align:center;box-sizing:border-box}'
+  + '.gsave{margin-left:auto;font:500 13px/18px var(--font);color:var(--muted);white-space:nowrap}.gsave.ok::before{content:"✓ ";color:var(--ok)}.gsave.bad{color:var(--late)}'
+  + '.gpall{border:0;border-radius:8px;background:var(--accent);color:#fff;font:600 14px/18px var(--font);padding:7px 14px;cursor:pointer;white-space:nowrap}'
+  + '.gpall[disabled]{background:var(--track);color:var(--muted);cursor:default}'
+  + '.gbar{flex:none;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--line);background:#fff}'
+  + '.gtabs{display:flex;gap:2px;padding:2px;border-radius:9px;background:#F1F1F3}'
+  + '.gtabs button{border:0;background:none;border-radius:7px;padding:5px 12px;font:500 14px/18px var(--font);color:var(--ink);cursor:pointer;white-space:nowrap}'
+  + '.gtabs button[aria-current]{background:#2F2F33;color:#fff}'
+  + '.gsp{flex:1}.gbtn{border:1px solid #D9D9DF;background:#fff;border-radius:8px;padding:5px 10px;font:500 13px/18px var(--font);color:var(--ink);cursor:pointer;white-space:nowrap}.gbtn:hover{border-color:var(--accent)}'
+  + '.grange{font:500 13px/18px var(--font);color:var(--muted);white-space:nowrap;margin:0 4px}'
+  + '.gmine{display:inline-flex;align-items:center;gap:6px;font:500 13px/18px var(--font);cursor:pointer;white-space:nowrap;margin-left:6px}'
+  + '.glg{display:inline-flex;align-items:center;gap:5px;font:400 12px/16px var(--font);color:var(--muted);white-space:nowrap}.glg i{width:12px;height:12px;border-radius:3px;border:1px solid #D9D9DF}'
+  + '.glg i.d{background:#FFF1C2}.glg i.o{background:#FDE3E1}.glg b{color:var(--late);font-weight:600}'
+  + '.gwrap{flex:1;min-height:0;overflow:auto;outline:none;background:#fff;position:relative}'
+  + '.gt{border-collapse:separate;border-spacing:0;table-layout:fixed;font:400 13px/16px var(--font);color:var(--ink);user-select:none;-webkit-user-select:none}'
+  + '.gt th,.gt td{height:28px;box-sizing:border-box;padding:0 8px;border-right:1px solid #E6E6EB;border-bottom:1px solid #E6E6EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:400}'
+  + '.gt thead th{position:sticky;top:0;z-index:3;background:#F7F7F8;height:46px;vertical-align:middle;padding:3px 8px;border-bottom:1px solid #D9D9DF}'
+  + '.gt .gk1{position:sticky;left:0;z-index:2;background:#FBFBFC;font-weight:600}'
+  + '.gt .gk2{position:sticky;left:150px;z-index:2;background:#FBFBFC;color:#45454B;border-right:1px solid #CFCFD6}'
+  + '.gt thead .gk1,.gt thead .gk2{z-index:4;background:#F7F7F8;font:600 12px/16px var(--font);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}'
+  + '.gt tr.gtop>*{border-top:1px solid #C9C9D1}'
+  + '.gh1{font:600 13px/17px var(--font)}.gh2{display:flex;align-items:center;gap:6px;margin-top:2px;font:500 11px/16px var(--font)}'
+  + '.gps.p{color:var(--ok)}.gps.d{color:var(--warn)}.gpb{border:0;background:var(--accent);color:#fff;border-radius:5px;font:600 11px/16px var(--font);padding:1px 6px;cursor:pointer}'
+  + '.gt th.gtoday{background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}'
+  + '.gt th.gpast .gh1{color:var(--muted)}'
+  + '.gt th.ghs{background:#E3E8FB}.gt td.gk2.ghs{background:#E9EDFC;color:var(--ink)}'
+  + '.gc{position:relative;cursor:cell;background-color:#fff}'
+  + '.gc.go{background-color:#FDE3E1}.gc.gd{background-color:#FFF1C2}'
+  + '.gc .gom{color:#C4262E;opacity:.75;font-size:11px}'
+  + '.gc.gw .gn{color:var(--late);font-weight:600}'
+  + '.gc .gxm{font-style:normal;color:var(--late);font-size:12px}'
+  + '.gc .gfl{color:var(--warn);font-size:11px;margin-right:3px}'
+  + '.gc .gq{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--accent)}'
+  + '.gc .gnt{position:absolute;top:0;left:0;width:0;height:0;border-top:7px solid #E8A33D;border-right:7px solid transparent}'
+  + '.gc.gna{cursor:default;background:repeating-linear-gradient(135deg,#F7F7F9 0 5px,#fff 5px 10px)}'
+  + '.gt td.gc.gpc{color:#8A8A92;cursor:default}.gt td.gc.gpc.go,.gt td.gc.gpc.gd{opacity:.55}'
+  + '.ghd .ic{width:32px;height:36px;margin-left:-8px;display:grid;place-items:center;border:0;background:none;color:#2B2B2F;font:400 26px/1 var(--font);cursor:pointer;border-radius:8px}.ghd .ic:hover{background:var(--track)}'
+  + 'tr.gro td.gc{color:#8A8A92;cursor:default}tr.gro td.gc.go,tr.gro td.gc.gd{opacity:.55}tr.gro td.gk1,tr.gro td.gk2{color:#9B9BA3}'
+  + '.gc .gdots{display:none;position:absolute;right:2px;top:5px;height:18px;padding:0 4px;border-radius:4px;background:#fff;border:1px solid #D9D9DF;font:700 11px/14px var(--font);color:#45454B;cursor:pointer}'
+  + '.gc:hover .gdots,.gc.gsel .gdots{display:block}'
+  + '.gc.grng{background-image:linear-gradient(rgba(74,114,255,.13),rgba(74,114,255,.13))}'
+  + '.gc.gsel{box-shadow:inset 0 0 0 2px var(--accent)}'
+  + 'td.gtd{border-left:1px solid #B9C7FA}'
+  + '.gfoot{flex:none;padding:6px 16px;border-top:1px solid var(--line);font:400 12px/16px var(--font);color:var(--muted);background:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+  + '.gfoot b{font-weight:600;color:#45454B}'
+  + '#ged{position:fixed;z-index:60;box-sizing:border-box;border:2px solid var(--accent);border-radius:2px;padding:0 6px;margin:0;font:400 13px/16px var(--font);color:var(--ink);background:#fff;outline:none;box-shadow:0 2px 8px rgba(0,0,0,.15)}'
+  + '#gac{position:fixed;z-index:61;min-width:240px;max-height:320px;overflow:auto;background:#fff;border:1px solid #D9D9DF;border-radius:8px;box-shadow:0 10px 28px rgba(20,20,40,.18);font:400 13px/18px var(--font);color:var(--ink);padding:4px 0}'
+  + '#gac .gai{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:5px 12px;cursor:pointer}'
+  + '#gac .gai.on{background:var(--accent-soft)}#gac .gai small{font:400 12px/16px var(--font);color:var(--muted);white-space:nowrap}#gac .gai small.w{color:var(--late)}'
+  + '#gac .gah{display:flex;gap:8px}#gac .gal{padding:6px 12px 2px;font:600 11px/14px var(--font);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}'
+  + '#gac .gae{padding:6px 12px;color:var(--muted)}';
+  document.head.appendChild(st); })();
+function gridWide(){ return window.innerWidth >= GRID_WIDE; }
+function gridTabOn(){ return loaded && S.view === "admin" && S.tab && S.tab.admin === "grid" && !(S.stack || []).length; }
+function gridOn(){ return gridTabOn() && gridWide(); }
+/* who may change a row: admins every row, a team leader their own teams' rows (the server's rule too) */
+function gridScope(){ return isAdmin() ? null : scoped(); }
+function gridCan(team){ if (isAdmin()) return true; var sc = scoped(); return !!sc && sc.indexOf(team) >= 0; }
+function gridCellCan(i, j){ var rw = GI && GI.rows[i], sv = GI && GI.cols[j]; return !!rw && !!sv && rw.can && sv.date >= TODAY; }
+function gridPeople(){ var cfg = S.cfg || {}, a = (cfg.people || []).slice(); Object.keys(cfg.pool || {}).forEach(function(t){ (cfg.pool[t] || []).forEach(function(p){ if (a.indexOf(p) < 0) a.push(p); }); });
+  return a.filter(function(p){ return typeof p === "string" && p; }).sort(function(x, y){ return x.toLowerCase() < y.toLowerCase() ? -1 : 1; }); }
+function gridSvcName(code){ var c = (S.cfg && S.cfg.services && S.cfg.services[code]) || SVC[code]; return (c && c.name) || code; }
+/* the tabs: one per service in the order of set-up, one-off services together in one tab */
+function gridTabs(){ var cs = (S.cfg && S.cfg.services) || {}, tabs = [], one = [];
+  Object.keys(cs).forEach(function(k){ if (cs[k] && cs[k].oneoff) one.push(k); else tabs.push({ id: k, name: k, kinds: [k] }); });
+  S.services.forEach(function(sv){ if (!cs[sv.svc] && one.indexOf(sv.svc) < 0) one.push(sv.svc); });
+  if (one.length) tabs.push({ id: "_oneoff", name: "One-off", kinds: one, oneoff: true });
+  return tabs; }
+function gridBuild(){
+  var cfg = S.cfg || {}, roles = cfg.roles || {}, tabs = gridTabs(), tab = tabs.filter(function(t){ return t.id === GRID.tab; })[0] || tabs[0];
+  GRID.tab = tab ? tab.id : "";
+  var start = GRID.start || TODAY, end = isoAdd(start, GRID.weeks * 7 - 1), order = Object.keys(cfg.services || {});
+  var cols = !tab ? [] : S.services.filter(function(sv){ return sv && tab.kinds.indexOf(sv.svc) >= 0 && sv.date >= start && sv.date <= end; })
+    .sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : order.indexOf(a.svc) - order.indexOf(b.svc); });
+  var ci = {}; cols.forEach(function(sv, j){ ci[sv.id] = j; });
+  var sc = gridScope(), cell = cols.map(function(){ return {}; }), seen = cols.map(function(){ return {}; }), who = cols.map(function(){ return {}; }), draft = cols.map(function(){ return 0; }), need = {};
+  S.slots.forEach(function(x){ var j = ci[x.sid]; if (j == null || !x) return; var tr = x.team + "\u0001" + x.role, k = seen[j][tr] || 0; seen[j][tr] = k + 1;
+    cell[j][tr + "\u0001" + k] = x; var n = need[x.team] || (need[x.team] = { order: [], n: {} }); if (!(x.role in n.n)) { n.order.push(x.role); n.n[x.role] = 0; } n.n[x.role] = Math.max(n.n[x.role], k + 1);
+    if (x.person && x.status !== "declined") (who[j][x.person] = who[j][x.person] || []).push(x);
+    if (x.dirty && (!sc || sc.indexOf(x.team) >= 0)) draft[j]++; });
+  var teams = Object.keys(roles); Object.keys(need).forEach(function(t){ if (teams.indexOf(t) < 0) teams.push(t); });
+  var rows = [], ri = {};
+  teams.forEach(function(team){ var ord = [], cnt = {};
+    (tab ? tab.kinds : []).forEach(function(kind){ var per = {}; ((roles[team] || {})[kind] || []).forEach(function(r){ per[r] = (per[r] || 0) + 1; if (ord.indexOf(r) < 0) ord.push(r); });
+      Object.keys(per).forEach(function(r){ cnt[r] = Math.max(cnt[r] || 0, per[r]); }); });
+    var nd = need[team]; if (nd) nd.order.forEach(function(r){ if (ord.indexOf(r) < 0) ord.push(r); cnt[r] = Math.max(cnt[r] || 0, nd.n[r]); });
+    var can = gridCan(team), first = true;
+    if (!can && !isAdmin() && GRID.mine) return;
+    ord.forEach(function(r){ for (var k = 0; k < (cnt[r] || 0); k++) { var key = team + "\u0001" + r + "\u0001" + k;
+      ri[key] = rows.length; rows.push({ key: key, team: team, role: r, k: k, label: cnt[r] > 1 ? r + " " + (k + 1) : r, first: first, can: can }); first = false; } }); });
+  var reqs = {}; (S.requests || []).forEach(function(r){ if (r && r.state === "pending" && r.slot && visibleReq(r)) (reqs[r.slot] = reqs[r.slot] || []).push(r); });
+  GI = { tabs: tabs, tab: tab, start: start, end: end, cols: cols, ci: ci, rows: rows, ri: ri, cell: cell, who: who, draft: draft, reqs: reqs, td: [] };
+  return GI; }
+function gridSlotAt(i, j){ var rw = GI && GI.rows[i]; return rw && GI.cell[j] ? GI.cell[j][rw.key] || null : null; }
+/* why a name shows red: away, not on that service, or on two spots at the same service */
+function gridWhy(x, sv, j){ var p = x.person, out = [], sc = gridScope(), mineP = !sc || allTeamsOf(p).some(function(t){ return sc.indexOf(t) >= 0; });
+  (S.blockouts[p] || []).forEach(function(b){ if (b && b.fromIso && sv.date >= b.fromIso && sv.date <= (b.toIso || b.fromIso)) out.push("Away " + (mineP ? b.from + (b.to && b.to !== b.from ? " to " + b.to : "") + (b.reason ? " (" + b.reason + ")" : "") : "that day")); });
+  if (S.regularBy && S.regularBy[p] && S.regularBy[p][sv.svc] === false) out.push("Doesn't usually serve " + gridSvcName(sv.svc));
+  var also = ((GI.who[j] || {})[p] || []).filter(function(y){ return y !== x; });
+  if (also.length) out.push("Double-booked: also " + also.map(function(y){ return y.role + " (" + y.team + ")"; }).join(", "));
+  return out; }
+function gridTd(i, j){ var rw = GI.rows[i], sv = GI.cols[j], x = GI.cell[j][rw.key], cls = "gc", tip = [], inner = "";
+  if (sv.date === TODAY) cls += " gtd"; else if (sv.date < TODAY) cls += " gpc";
+  if (!x) return '<td class="' + cls + ' gna" data-r="' + i + '" data-c="' + j + '" title="No such spot on this date"></td>';
+  var p = x.person, dec = x.status === "declined", open = !p || x.status === "open", fl = (S.flags || {})[x.id];
+  if (x.dirty) cls += " gd";
+  if (dec) { inner = '<i class="gxm">⊘</i>'; tip.push((p || "Someone") + " can't serve"); }
+  else if (open) { cls += " go"; inner = x.dirty ? '<span class="gom">open</span>' : ''; tip.push("Open spot"); }
+  else { var why = gridWhy(x, sv, j); if (why.length) cls += " gw"; inner = (fl ? '<i class="gfl">⚑</i>' : '') + '<span class="gn">' + esc(p) + '</span>'; tip.push(p); tip = tip.concat(why); }
+  if (fl) tip.push("Flag: " + fl);
+  if (x.note) { inner += '<i class="gnt"></i>'; tip.push("Note: " + x.note); }
+  var rq = GI.reqs[x.id]; if (rq && rq.length) { inner += '<i class="gq"></i>'; rq.forEach(function(r){ try { tip.push("Request: " + reqTitle(r)[0]); } catch (e) {} }); }
+  if (x.dirty) tip.push("Draft: not published yet");
+  if (sv.date < TODAY) tip.push("This date has passed");
+  if (rw.can && sv.date >= TODAY) inner += '<b class="gdots" data-a="gridDetails" data-id="' + esc(x.id) + '" title="Spot details">…</b>';
+  return '<td class="' + cls + '" data-r="' + i + '" data-c="' + j + '" title="' + esc(tip.join("\n")) + '">' + inner + '</td>'; }
+function gridCanPublish(){ return isAdmin() || !!scoped(); }
+function gridTh(j){ var sv = GI.cols[j], d = GI.draft[j], one = GI.tab && GI.tab.oneoff, cls = "gch" + (sv.date === TODAY ? " gtoday" : sv.date < TODAY ? " gpast" : "");
+  var st = !sv.published ? '<span class="gps d">Not published' + (d ? ' · ' + d : '') + '</span>' : d ? '<span class="gps d">Draft: ' + d + '</span>' : '<span class="gps p">Published</span>';
+  var btn = sv.date >= TODAY && (d || (!sv.published && !gridScope())) && gridCanPublish() ? '<button class="gpb" data-a="gridPub" data-id="' + esc(sv.id) + '">Publish</button>' : '';
+  var ev = evOn(sv.date).map(function(e){ return e.title; }).join(", ");
+  return '<th class="' + cls + '" data-c="' + j + '" title="' + esc(dLong(sv.date) + " · " + gridSvcName(sv.svc) + (ev ? " · " + ev : "")) + '"><div class="gh1">' + (sv.date === TODAY ? 'Today · ' : '') + esc(dShort(sv.date)) + (one ? ' · ' + esc(gridSvcName(sv.svc)) : '') + '</div><div class="gh2">' + st + btn + '</div></th>'; }
+function gridColW(){ return GI.tab && GI.tab.oneoff ? 170 : 132; }
+function gridTable(){ var h = '<colgroup><col style="width:150px"><col style="width:180px">' + GI.cols.map(function(){ return '<col style="width:' + gridColW() + 'px">'; }).join("") + '</colgroup>';
+  h += '<thead><tr><th class="gk1">Team</th><th class="gk2">Role</th>' + GI.cols.map(function(_, j){ return gridTh(j); }).join("") + '</tr></thead><tbody>';
+  GI.rows.forEach(function(rw, i){ var t = '';
+    for (var j = 0; j < GI.cols.length; j++) t += gridTd(i, j);
+    h += '<tr class="' + (rw.first ? 'gtop' : '') + (rw.can ? '' : ' gro') + '"><td class="gk1" title="' + esc(rw.team) + '">' + (rw.first ? esc(rw.team) : '') + '</td><td class="gk2" title="' + esc(rw.label + (rw.can ? '' : ' · ' + rw.team + ' leaders change this row')) + '">' + esc(rw.label) + '</td>' + t + '</tr>'; });
+  return h + '</tbody>'; }
+/* services to publish in the grid's weeks, every tab: drafts with changes, or never published */
+function gridPubList(){ var sc = gridScope(), start = GRID.start || TODAY, end = isoAdd(start, GRID.weeks * 7 - 1), dirty = {};
+  if (start < TODAY) start = TODAY; /* a date that has passed is not published (it would tell people about a past serve) */
+  S.slots.forEach(function(x){ if (x && x.dirty && (!sc || sc.indexOf(x.team) >= 0)) dirty[x.sid] = (dirty[x.sid] || 0) + 1; });
+  return S.services.filter(function(sv){ return sv.date >= start && sv.date <= end && (dirty[sv.id] || (!sc && !sv.published)); }).map(function(sv){ return { sv: sv, n: dirty[sv.id] || 0 }; }); }
+/* the last save's answer: a network error (0) or a server error (5xx) is retried, any other refusal is not */
+var gridPutSt = 0, gridFetch0 = window.fetch;
+window.fetch = function(u, o){ var pr = gridFetch0.apply(window, arguments);
+  if (o && o.method === "PUT" && u === "/api/state") pr.then(function(r){ gridPutSt = r.status; }, function(){ gridPutSt = 0; }); return pr; };
+function gridRetryOk(){ return gridPutSt === 0 || gridPutSt >= 500; }
+function gridSaveState(){ var busy = inflight || snapshot() !== lastSaved;
+  if (failed && !busy) return gridPutSt === 401 ? ["bad", "Not saved: sign in"] : ["ok", "Saved"];
+  if (failed) return gridRetryOk() ? ["bad", "Couldn't save, retrying"] : ["bad", "Couldn't save"];
+  if (busy) return ["busy", "Saving…"]; return ["ok", "Saved"]; }
+function gridHead(){ var pl = gridCanPublish() ? gridPubList().length : 0, s = gridSaveState(), nreq = pendingReqs().length;
+  var nav = [["dash", "Dashboard"], ["sched", "Schedule"], ["reqs", "Requests", nreq], ["msgs", "Messaging"], ["more", "More"]];
+  return '<div class="ghd"><div class="gtitle">Roster <span>· Grid</span></div><nav class="gnav">' + nav.map(function(n){ return '<button data-a="tab" data-v="' + n[0] + '">' + n[1] + (n[2] && on("badges") ? '<span class="dot">' + n[2] + '</span>' : '') + '</button>'; }).join("") + '</nav>'
+    + '<span class="gsave ' + s[0] + '" id="gsave" role="status">' + s[1] + '</span>'
+    + (gridCanPublish() ? '<button class="gpall" id="gpall" data-a="sheet" data-s="gridPubAll"' + (pl ? '' : ' disabled') + '>' + (pl ? 'Publish all (' + pl + ')' : 'All published') + '</button>' : '') + '</div>'; }
+function gridRangeText(){ var a = dt(GI.start), b = dt(GI.end); return a.getUTCDate() + " " + MON[a.getUTCMonth()] + " – " + b.getUTCDate() + " " + MON[b.getUTCMonth()] + (b.getUTCFullYear() !== dt(TODAY).getUTCFullYear() ? " " + b.getUTCFullYear() : ""); }
+SCREENS["admin:grid"] = function(){
+  if (!gridWide()) return { head: header("Grid"), body: '<div class="empty">The grid is made for a laptop. Open Roster on a laptop or widen the window.<div class="mt"><b>' + esc(location.origin + "/admin/grid") + '</b></div></div>' };
+  gridBuild();
+  var lead = !isAdmin() && !!scoped();
+  var bar = '<div class="gbar"><div class="gtabs" role="tablist">' + GI.tabs.map(function(t){ return '<button role="tab" data-a="gridTab" data-v="' + esc(t.id) + '"' + (GI.tab && t.id === GI.tab.id ? ' aria-current="true"' : '') + '>' + esc(t.name) + '</button>'; }).join("") + '</div>'
+    + '<button class="gbtn" data-a="gridPage" data-v="-1">‹ Earlier</button><button class="gbtn" data-a="gridPage" data-v="0">Today</button><button class="gbtn" data-a="gridPage" data-v="1">Later ›</button><span class="grange">' + esc(gridRangeText()) + '</span>'
+    + (lead ? '<label class="gmine"><input type="checkbox" data-a="gridMine"' + (GRID.mine ? ' checked' : '') + '>My teams only</label>' : '')
+    + '<span class="gsp"></span><span class="glg"><i class="d"></i>Draft</span><span class="glg"><i class="o"></i>Open</span><span class="glg"><b>Red</b> away or double-booked</span><span class="glg"><i style="background:var(--accent);border-radius:50%;width:7px;height:7px;border:0"></i>Request</span></div>';
+  var body = !GI.tab ? '<div class="empty">No services yet.</div>'
+    : !GI.cols.length ? '<div class="empty">No ' + esc(GI.tab.oneoff ? "one-off" : GI.tab.name) + ' services in these weeks.</div>'
+    : !GI.rows.length ? '<div class="empty">No spots to show.</div>'
+    : '<div class="gwrap" id="gwrap" tabindex="0" aria-label="Roster grid"><table class="gt" id="gtbl" style="width:' + (330 + GI.cols.length * gridColW()) + 'px">' + gridTable() + '</table></div>';
+  var foot = '<div class="gfoot"><b>Type</b> a name or press <b>Enter</b> to fill · <b>Enter</b> to save · <b>Delete</b> leaves open · <b>Ctrl+C / Ctrl+V</b> copy and paste with Google Sheets · <b>Ctrl+Z</b> undo · <b>Right-click</b> or <b>…</b> for flags, notes and more · Changes are drafts until you publish</div>';
+  return { head: gridHead(), body: bar + body + foot, noTabs: true }; };
+/* ---- selection ---- */
+function gridIdx(c){ if (!c || !GI) return null; var i = GI.ri[c.r], j = GI.ci[c.c];
+  if (i == null) i = Math.min(c.i || 0, GI.rows.length - 1); if (j == null) j = Math.min(c.j || 0, GI.cols.length - 1);
+  return i < 0 || j < 0 ? null : { i: i, j: j }; }
+function gridAt(i, j){ return { r: GI.rows[i].key, c: GI.cols[j].id, i: i, j: j }; }
+function gridRange(){ var a = gridIdx(GRID.cur), b = gridIdx(GRID.end) || a; if (!a) return null;
+  return { r0: Math.min(a.i, b.i), r1: Math.max(a.i, b.i), c0: Math.min(a.j, b.j), c1: Math.max(a.j, b.j) }; }
+function gridTdEl(i, j){ var r = GI && GI.td[i]; return r ? r[j] || null : null; }
+function gridSelPaint(){ var tb = document.getElementById("gtbl"); if (!tb || !GI) return;
+  [].forEach.call(tb.querySelectorAll(".gsel,.grng,.ghs"), function(el){ el.classList.remove("gsel", "grng", "ghs"); });
+  var g = gridRange(), a = gridIdx(GRID.cur); if (!g) return;
+  var multi = g.r1 > g.r0 || g.c1 > g.c0;
+  for (var i = g.r0; i <= g.r1; i++) { var tr = tb.tBodies[0] && tb.tBodies[0].rows[i]; if (tr && tr.cells[1]) tr.cells[1].classList.add("ghs");
+    for (var j = g.c0; j <= g.c1; j++) { var el = gridTdEl(i, j); if (el && multi) el.classList.add("grng"); } }
+  var hr = tb.tHead && tb.tHead.rows[0]; for (var c = g.c0; c <= g.c1; c++) if (hr && hr.cells[c + 2]) hr.cells[c + 2].classList.add("ghs");
+  var cur = gridTdEl(a.i, a.j); if (cur) cur.classList.add("gsel"); }
+function gridSeeCell(i, j){ var gw = document.getElementById("gwrap"), el = gridTdEl(i, j); if (!gw || !el) return;
+  var w = gw.getBoundingClientRect(), r = el.getBoundingClientRect(), tb = document.getElementById("gtbl"), k2 = tb && tb.querySelector("thead .gk2");
+  var top = tb && tb.tHead ? tb.tHead.getBoundingClientRect().bottom : w.top + 46, left = k2 ? k2.getBoundingClientRect().right : w.left + 330;
+  if (r.top < top - 1) gw.scrollTop -= top - r.top; else if (r.bottom > w.bottom - 14) gw.scrollTop += r.bottom - w.bottom + 14;
+  if (r.left < left - 1) gw.scrollLeft -= left - r.left; else if (r.right > w.right - 14) gw.scrollLeft += r.right - w.right + 14; }
+function gridSelect(i, j, extend){ if (!GI || !GI.rows.length || !GI.cols.length) return;
+  i = Math.max(0, Math.min(GI.rows.length - 1, i)); j = Math.max(0, Math.min(GI.cols.length - 1, j));
+  if (extend && GRID.cur) GRID.end = gridAt(i, j); else { GRID.cur = gridAt(i, j); GRID.end = null; }
+  gridSelPaint(); gridSeeCell(i, j); }
+function gridMove(di, dj, extend){ var a = gridIdx(extend ? (GRID.end || GRID.cur) : GRID.cur); if (!a) { gridSelect(0, 0); return; } gridSelect(a.i + di, a.j + dj, extend); }
+/* ---- changes: the same change Fill a spot makes (A.assign / A.clearSlot), with a session undo ---- */
+function gridUnit(x){ return { person: x.person == null ? null : x.person, status: x.status, dirty: !!x.dirty }; }
+function gridPut(x, u){ x.person = u.person; x.status = u.status; x.dirty = u.dirty; }
+function gridDo(list){ var rec = [];
+  list.forEach(function(c){ var x = c[0], p = c[1]; if (!x) return;
+    if (p) { if (x.person === p && x.status !== "declined" && x.status !== "open") return; }
+    else if (!x.person && x.status === "open") return;
+    var b = gridUnit(x);
+    if (p) { x.person = p; x.status = "confirmed"; } else { x.person = null; x.status = "open"; } x.dirty = true; /* as A.assign / A.clearSlot */
+    rec.push({ id: x.id, b: b, a: gridUnit(x) }); });
+  if (rec.length) { GRID.undo.push(rec); if (GRID.undo.length > 200) GRID.undo.shift(); GRID.redo = []; gridChanged(); }
+  return rec.length; }
+function gridUndoStep(from, to, back){ var rec = from.pop(); if (!rec) { toast(back ? "Nothing to undo." : "Nothing to redo."); return; }
+  var done = [], skip = 0;
+  rec.slice().reverse().forEach(function(c){ var x = slot(c.id); if (!x) { skip++; return; } var now = gridUnit(x), was = back ? c.a : c.b, go = back ? c.b : c.a;
+    if (same(now, was)) { gridPut(x, go); done.push(c); }
+    else if (now.person === was.person && now.status === was.status) { gridPut(x, { person: go.person, status: go.status, dirty: true }); done.push(c); } /* published in between: a change again */
+    else skip++; });
+  if (done.length) to.push(done.slice().reverse());
+  gridChanged();
+  /* the cells that changed back are selected, as in a spreadsheet */
+  if (done.length && GI) { var box = null; done.forEach(function(c){ var x = slot(c.id), j = x ? GI.ci[x.sid] : null; if (j == null) return;
+      for (var i = 0; i < GI.rows.length; i++) if (GI.cell[j][GI.rows[i].key] === x) { box = box ? { r0: Math.min(box.r0, i), r1: Math.max(box.r1, i), c0: Math.min(box.c0, j), c1: Math.max(box.c1, j) } : { r0: i, r1: i, c0: j, c1: j }; break; } });
+    if (box) { GRID.cur = gridAt(box.r0, box.c0); GRID.end = box.r1 > box.r0 || box.c1 > box.c0 ? gridAt(box.r1, box.c1) : null; gridSelPaint(); gridSeeCell(box.r0, box.c0); } }
+  if (skip) toast((skip > 1 ? skip + " spots were" : "One spot was") + " changed by someone else since, so " + (skip > 1 ? "they were" : "it was") + " left as is."); }
+function gridUndo(){ gridUndoStep(GRID.undo, GRID.redo, true); }
+function gridRedo(){ gridUndoStep(GRID.redo, GRID.undo, false); }
+/* after a change: redraw only the grid, and save the way every change in Roster is saved */
+function gridChanged(){ gridPaint(); saveSoon(); gridStatus(); }
+function gridPaint(){ var tb = document.getElementById("gtbl"); if (!tb || !gridOn()) return; gridBuild(); tb.style.width = (330 + GI.cols.length * gridColW()) + "px"; tb.innerHTML = gridTable(); gridRefs(); gridSelPaint();
+  var pa = document.getElementById("gpall"); if (pa) { var n = gridPubList().length; pa.disabled = !n; pa.textContent = n ? "Publish all (" + n + ")" : "All published"; }
+  if (GRID.edit) gridPlace(); }
+function gridRefs(){ var tb = document.getElementById("gtbl"); GI.td = []; if (!tb || !tb.tBodies[0]) return;
+  [].forEach.call(tb.tBodies[0].rows, function(tr, i){ var r = []; for (var j = 2; j < tr.cells.length; j++) r.push(tr.cells[j]); GI.td[i] = r; }); }
+var gridLastSave = 0;
+function gridStatus(){ var el = document.getElementById("gsave"); if (!el) return; var s = gridSaveState(); el.className = "gsave " + s[0]; el.textContent = s[1]; }
+setInterval(function(){ if (!gridOn()) return; gridStatus();
+  if (failed && !inflight && gridRetryOk() && snapshot() !== lastSaved && Date.now() - gridLastSave > 5000) { gridLastSave = Date.now(); saveNow(); } }, 1000);
+/* ---- typing a name ---- */
+function gridEl(id, tag){ var el = document.getElementById(id); if (!el) { el = document.createElement(tag); el.id = id; el.style.display = "none"; document.body.appendChild(el); } return el; }
+function gridMatches(team, q){ var pool = ((S.cfg && S.cfg.pool) || {})[team] || [], all = gridPeople(), ql = q.toLowerCase();
+  var rank = function(p){ var l = p.toLowerCase(); if (!ql) return 0; if (l.indexOf(ql) === 0) return 0; if (l.split(/\s+/).some(function(w){ return w.indexOf(ql) === 0; })) return 1; return l.indexOf(ql) >= 0 ? 2 : -1; };
+  var pick = function(list){ return list.map(function(p){ return [p, rank(p)]; }).filter(function(x){ return x[1] >= 0; }).sort(function(a, b){ return a[1] - b[1] || (a[0].toLowerCase() < b[0].toLowerCase() ? -1 : 1); }).map(function(x){ return x[0]; }); };
+  var mine = pick(pool), rest = ql ? pick(all.filter(function(p){ return pool.indexOf(p) < 0; })) : [];
+  return { mine: mine, rest: rest.slice(0, 30), all: mine.concat(rest.slice(0, 30)), rank: rank }; }
+/* which name Enter picks: a name that starts with what was typed beats one that only contains it ("Na" is Navya, not Mona),
+   then someone free that day beats someone away or already serving, then the team's own people */
+function gridBest(m, x){ var best = 0, score = 1e9;
+  m.all.forEach(function(p, i){ var s = m.rank(p) * 4 + (gridHint(p, x)[0] ? 2 : 0) + (i >= m.mine.length ? 1 : 0); if (s < score) { score = s; best = i; } });
+  return best; }
+function gridHint(p, x){ var sv = svc(x.sid); if (!sv) return ["", ""];
+  if (blockedOn(p, sv)) return ["Away", "w"];
+  if (S.slots.some(function(y){ return y !== x && y.sid === x.sid && y.person === p && y.status !== "declined"; })) return ["Already serving", "w"];
+  if (S.regularBy && S.regularBy[p] && S.regularBy[p][sv.svc] === false) return ["Doesn't do " + sv.svc, "w"];
+  return ["", ""]; }
+function gridAcFill(){ var e = GRID.edit; if (!e) return; var ac = gridEl("gac", "div"), x = slot(e.id); if (!x) return;
+  var q = e.inp.value.trim(), m = gridMatches(x.team, q); e.list = m.all;
+  if (e.act >= e.list.length) e.act = e.list.length - 1; if (!e.moved) e.act = q && e.list.length ? gridBest(m, x) : -1;
+  var item = function(p, i, other){ var h = gridHint(p, x), t = (other ? '<small>not on this team</small>' : '') + (h[0] ? '<small class="w">' + esc(h[0]) + '</small>' : '');
+    return '<div class="gai' + (i === e.act ? ' on' : '') + '" data-i="' + i + '"><span>' + esc(p) + '</span>' + (t ? '<span class="gah">' + t + '</span>' : '') + '</div>'; };
+  var h = (m.mine.length ? '<div class="gal">' + esc(x.team) + '</div>' + m.mine.map(function(p, i){ return item(p, i, false); }).join("") : '')
+    + (m.rest.length ? '<div class="gal">Everyone else</div>' + m.rest.map(function(p, i){ return item(p, i + m.mine.length, true); }).join("") : '');
+  ac.innerHTML = h || '<div class="gae">' + (q ? 'No one called “' + esc(q) + '”' : 'No one on ' + esc(x.team) + ' yet') + '</div>';
+  ac.style.display = "block"; gridPlace();
+  var on1 = ac.querySelector(".gai.on"); if (on1) { var r = on1.offsetTop, b = r + on1.offsetHeight; if (r < ac.scrollTop) ac.scrollTop = r; else if (b > ac.scrollTop + ac.clientHeight) ac.scrollTop = b - ac.clientHeight; } }
+function gridPlace(){ var e = GRID.edit; if (!e) return; var a = gridIdx({ r: e.r, c: e.c }), x = slot(e.id);
+  var el = a && GI && GI.ri[e.r] != null && GI.ci[e.c] != null ? gridTdEl(a.i, a.j) : null;
+  if (!el || !x) { gridCancelEdit(); return; }
+  var r = el.getBoundingClientRect(), inp = e.inp, ac = gridEl("gac", "div");
+  inp.style.left = r.left + "px"; inp.style.top = r.top + "px"; inp.style.width = Math.max(r.width, 180) + "px"; inp.style.height = r.height + "px";
+  var below = window.innerHeight - r.bottom, up = below < 200 && r.top > below;
+  ac.style.left = r.left + "px"; ac.style.minWidth = Math.max(r.width, 240) + "px";
+  if (up) { ac.style.top = "auto"; ac.style.bottom = (window.innerHeight - r.top + 2) + "px"; } else { ac.style.bottom = "auto"; ac.style.top = (r.bottom + 2) + "px"; } }
+function gridStartEdit(text){ var a = gridIdx(GRID.cur); if (!a) return; var rw = GI.rows[a.i], x = gridSlotAt(a.i, a.j);
+  if (!x) { toast("There is no such spot on this date."); return; }
+  if (!rw.can) { toast("Only " + rw.team + "'s leaders can change this row."); return; }
+  if (GI.cols[a.j].date < TODAY) { toast("That date has passed."); return; }
+  GRID.end = null; gridSelPaint();
+  var inp = gridEl("ged", "input"); inp.setAttribute("autocomplete", "off"); inp.setAttribute("spellcheck", "false"); inp.setAttribute("aria-label", "Name for " + rw.label);
+  GRID.edit = { r: rw.key, c: GI.cols[a.j].id, id: x.id, inp: inp, act: -1, moved: false, list: [], byType: text != null, init: null };
+  inp.value = text != null ? text : (x.person && x.status !== "declined" && x.status !== "open" ? x.person : "");
+  if (text == null) GRID.edit.init = inp.value; /* F2, Enter or a double-click: leaving it as it was changes nothing */
+  inp.style.display = "block"; gridPlace(); inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {}
+  gridAcFill(); }
+function gridCancelEdit(){ var e = GRID.edit; GRID.edit = null; var inp = document.getElementById("ged"), ac = document.getElementById("gac");
+  if (inp) { inp.style.display = "none"; if (document.activeElement === inp) { var gw = document.getElementById("gwrap"); if (gw) gw.focus({ preventScroll: true }); else inp.blur(); } }
+  if (ac) { ac.style.display = "none"; ac.innerHTML = ""; } return e; }
+function gridName(v){ v = String(v == null ? "" : v).replace(/\s+/g, " ").trim(); if (!v || /^(open|-|—|–|tbd|tba)$/i.test(v)) return null;
+  var l = v.toLowerCase(), m = gridPeople().filter(function(p){ return p.toLowerCase() === l; }); return m.length ? m[0] : undefined; }
+/* Enter, Tab or a click on a name: the picked name, else the typed name if it is someone's, else the first match.
+   A click elsewhere (away) saves only a whole name, a name picked with the arrows or an emptied box; else it is like Esc. */
+function gridCommit(di, dj, pickI, away){ var e = GRID.edit; if (!e) return true; var x = slot(e.id), q = e.inp.value.trim(), p;
+  if (pickI != null) p = e.list[pickI];
+  else if (e.moved && e.act >= 0 && e.list[e.act]) p = e.list[e.act]; /* a name picked with the arrows, also from an empty box */
+  else if (e.init != null && q === e.init.trim()) { gridCancelEdit(); if (di || dj) gridMove(di || 0, dj || 0, false); return true; } /* untouched: a declined spot stays declined */
+  else if (!q) p = null;
+  else { p = gridName(q); if (p === undefined || p === null) { if (away) { gridCancelEdit(); return true; } p = e.act >= 0 && e.list[e.act] ? e.list[e.act] : e.list[0]; } } /* the highlighted name */
+  if (q && !p && pickI == null) { toast("No one called “" + q + "”. Pick a name from the list."); return false; }
+  gridCancelEdit();
+  if (x && gridCan(x.team)) gridDo([[x, p || null]]);
+  if (di || dj) gridMove(di || 0, dj || 0, false);
+  return true; }
+function gridKeyEdit(ev){ var e = GRID.edit, k = ev.key;
+  if ((k === "ArrowLeft" || k === "ArrowRight") && e.byType && !ev.shiftKey) { ev.preventDefault(); gridCommit(0, k === "ArrowLeft" ? -1 : 1); return; }
+  if (k === "F2") { ev.preventDefault(); e.byType = false; return; }
+  if (k === "ArrowDown" || k === "ArrowUp") { ev.preventDefault(); if (!e.list.length) return; e.moved = true; e.act = k === "ArrowDown" ? Math.min(e.list.length - 1, e.act + 1) : Math.max(0, e.act - 1); gridAcFill(); return; }
+  if (k === "Enter") { ev.preventDefault(); gridCommit(ev.shiftKey ? -1 : 1, 0); return; }
+  if (k === "Tab") { ev.preventDefault(); gridCommit(0, ev.shiftKey ? -1 : 1); return; }
+  if (k === "Escape") { ev.preventDefault(); gridCancelEdit(); return; } }
+document.addEventListener("input", function(ev){ if (GRID.edit && ev.target === GRID.edit.inp) { GRID.edit.moved = false; gridAcFill(); } });
+document.addEventListener("mousedown", function(ev){ var ac = document.getElementById("gac");
+  if (GRID.edit && ac && ac.contains(ev.target)) { ev.preventDefault(); var it = ev.target.closest(".gai"); if (it) gridCommit(0, 0, +it.dataset.i); return; }
+  if (GRID.edit && ev.target !== GRID.edit.inp) { if (!gridCommit(0, 0, null, true)) gridCancelEdit(); } }, true);
+/* ---- the keyboard, like a spreadsheet ---- */
+function gridKeyTarget(t){ var gw = document.getElementById("gwrap"); return !t || t === document.body || t === document.documentElement || (!!gw && (t === gw || gw.contains(t))); }
+function gridClearRange(){ var g = gridRange(); if (!g) return; var list = [], ro = 0, past = 0;
+  for (var i = g.r0; i <= g.r1; i++) for (var j = g.c0; j <= g.c1; j++) { var x = gridSlotAt(i, j); if (!x) continue; if (!GI.rows[i].can) { ro++; continue; } if (GI.cols[j].date < TODAY) { past++; continue; } if (x.person || x.status !== "open") list.push([x, null]); }
+  if (!list.length) { if (past) toast("Dates that have passed can't be changed here."); else if (ro) toast("Only those teams' leaders can change those rows."); return; }
+  if (list.length > 10) { GRID.clear = list.map(function(c){ return c[0].id; }); S.sheet = { s: "gridClear" }; render.same = true; render(); return; } /* ids: a save may swap the roster before the answer */
+  gridDo(list); }
+document.addEventListener("keydown", function(ev){
+  if (!gridOn()) return;
+  if (GRID.edit && ev.target === GRID.edit.inp) { gridKeyEdit(ev); return; }
+  if (S.sheet && ev.key === "Escape") { ev.preventDefault(); A.closeSheet(); return; } /* a sheet over the grid closes like a dialog */
+  if (S.sheet || !gridKeyTarget(ev.target) || !GI || !GI.rows.length || !GI.cols.length) return;
+  var k = ev.key, mod = ev.ctrlKey || ev.metaKey, a = gridIdx(GRID.cur);
+  if (mod && !ev.altKey) { var lk = k.toLowerCase();
+    if (lk === "z") { ev.preventDefault(); if (ev.shiftKey) gridRedo(); else gridUndo(); return; }
+    if (lk === "y") { ev.preventDefault(); gridRedo(); return; }
+    if (lk === "a") { ev.preventDefault(); GRID.cur = gridAt(0, 0); GRID.end = gridAt(GI.rows.length - 1, GI.cols.length - 1); gridSelPaint(); return; }
+    var e2 = { ArrowUp: [-1e4, 0], ArrowDown: [1e4, 0], ArrowLeft: [0, -1e4], ArrowRight: [0, 1e4] }[k];
+    if (e2) { ev.preventDefault(); gridMove(e2[0], e2[1], ev.shiftKey); }
+    return; } /* Ctrl+C, Ctrl+V and Ctrl+X come as copy, paste and cut below */
+  if (ev.altKey) return;
+  var mv = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
+  if (mv) { ev.preventDefault(); gridMove(mv[0], mv[1], ev.shiftKey); return; }
+  if (!a) { if (k.length === 1 || k === "Enter" || k === "Tab") { ev.preventDefault(); gridSelect(0, 0); } return; }
+  if (k === "Tab") { ev.preventDefault(); gridMove(0, ev.shiftKey ? -1 : 1); return; }
+  if (k === "Enter") { ev.preventDefault(); var g0 = gridRange();
+    if (!ev.shiftKey && g0 && g0.r0 === g0.r1 && g0.c0 === g0.c1 && gridCellCan(a.i, a.j) && gridSlotAt(a.i, a.j)) gridStartEdit(null); else gridMove(ev.shiftKey ? -1 : 1, 0); return; }
+  if (k === "Home") { ev.preventDefault(); gridSelect(a.i, 0, ev.shiftKey); return; }
+  if (k === "End") { ev.preventDefault(); gridSelect(a.i, GI.cols.length - 1, ev.shiftKey); return; }
+  if (k === "PageDown" || k === "PageUp") { ev.preventDefault(); gridMove(k === "PageDown" ? 15 : -15, 0, ev.shiftKey); return; }
+  if (k === "F2") { ev.preventDefault(); gridStartEdit(null); return; }
+  if (k === "Delete" || k === "Backspace") { ev.preventDefault(); gridClearRange(); return; }
+  if (k === "Escape") { if (GRID.end) { ev.preventDefault(); GRID.end = null; gridSelPaint(); } return; }
+  if (k.length === 1 && k !== " ") { ev.preventDefault(); gridStartEdit(k); } });
+/* copy and paste as tab-separated text: the same as Google Sheets */
+function gridTsv(){ var g = gridRange(); if (!g) return ""; var out = [];
+  for (var i = g.r0; i <= g.r1; i++) { var r = []; for (var j = g.c0; j <= g.c1; j++) { var x = gridSlotAt(i, j); r.push(x && x.person && x.status !== "declined" && x.status !== "open" ? x.person : ""); } out.push(r.join("\t")); }
+  return out.join("\n"); }
+function gridParseTsv(txt){ var s = String(txt).replace(/\r\n?/g, "\n"), n = s.length, rows = [], row = [], i = 0;
+  var plain = function(){ var k = i; while (k < n && s[k] !== "\t" && s[k] !== "\n") k++; var v = s.slice(i, k); i = k; return v; };
+  for (;;) { var v;
+    if (s[i] === '"') { var k = i + 1, q = "", shut = false;
+      while (k < n) { if (s[k] === '"') { if (s[k + 1] === '"') { q += '"'; k += 2; continue; } shut = true; k++; break; } q += s[k++]; }
+      if (shut && (k >= n || s[k] === "\t" || s[k] === "\n")) { v = q; i = k; } else v = plain(); }
+    else v = plain();
+    row.push(v);
+    if (i >= n) { rows.push(row); break; }
+    if (s[i] === "\t") { i++; continue; }
+    rows.push(row); row = []; i++; if (i >= n) break; }
+  while (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === "") rows.pop();
+  return rows; }
+function gridPaste(txt){ var g = gridRange(); if (!g) return;
+  var rows = gridParseTsv(txt);
+  if (!rows.length) return;
+  var one = rows.length === 1 && rows[0].length === 1, fill = one && (g.r1 > g.r0 || g.c1 > g.c0);
+  var h = fill ? g.r1 - g.r0 + 1 : rows.length, w = fill ? g.c1 - g.c0 + 1 : Math.max.apply(null, rows.map(function(r){ return r.length; }));
+  var list = [], unknown = [], ro = 0, past = 0, lastI = g.r0, lastJ = g.c0;
+  for (var i = 0; i < h; i++) for (var j = 0; j < w; j++) { var ri = g.r0 + i, cj = g.c0 + j; if (ri >= GI.rows.length || cj >= GI.cols.length) continue;
+    var v = fill ? rows[0][0] : rows[i][j]; if (v === undefined) continue; lastI = Math.max(lastI, ri); lastJ = Math.max(lastJ, cj);
+    var x = gridSlotAt(ri, cj); if (!x) continue; if (!GI.rows[ri].can) { ro++; continue; } if (GI.cols[cj].date < TODAY) { past++; continue; }
+    var p = gridName(v); if (p === undefined) { var vv = v.replace(/\s+/g, " ").trim(); if (unknown.indexOf(vv) < 0) unknown.push(vv); continue; }
+    list.push([x, p]); }
+  var n = gridDo(list);
+  GRID.cur = gridAt(g.r0, g.c0); GRID.end = lastI > g.r0 || lastJ > g.c0 ? gridAt(lastI, lastJ) : null; gridSelPaint();
+  var msg = [n ? "Pasted " + n + " spot" + (n > 1 ? "s" : "") + "." : "Nothing changed."];
+  if (unknown.length) msg.push("Not found, skipped: " + unknown.slice(0, 8).join(", ") + (unknown.length > 8 ? " and " + (unknown.length - 8) + " more" : "") + ".");
+  if (ro) msg.push(ro + " spot" + (ro > 1 ? "s" : "") + " on other teams left as they were.");
+  if (past) msg.push(past + " spot" + (past > 1 ? "s" : "") + " on dates that have passed left as they were.");
+  if (unknown.length || ro || past || !n) toast(msg.join(" ")); }
+function gridClipOk(ev){ return gridOn() && !S.sheet && !GRID.edit && gridKeyTarget(ev.target) && !!GI && !!gridRange(); }
+document.addEventListener("copy", function(ev){ if (!gridClipOk(ev) || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", gridTsv()); });
+document.addEventListener("cut", function(ev){ if (!gridClipOk(ev) || !ev.clipboardData) return; ev.preventDefault(); ev.clipboardData.setData("text/plain", gridTsv());
+  var g = gridRange(), list = []; for (var i = g.r0; i <= g.r1; i++) for (var j = g.c0; j <= g.c1; j++) { var x = gridSlotAt(i, j); if (x && gridCellCan(i, j)) list.push([x, null]); } gridDo(list); });
+document.addEventListener("paste", function(ev){ if (!gridClipOk(ev) || !ev.clipboardData) return; var t = ev.clipboardData.getData("text/plain"); if (t == null || t === "") return; ev.preventDefault(); gridPaste(t); });
+/* ---- the mouse ---- */
+function gridCellOf(t){ var td = t && t.closest ? t.closest("#gtbl td.gc") : null; return td ? { i: +td.dataset.r, j: +td.dataset.c, td: td, t: t } : null; }
+function gridCellEv(ev){ var t = ev.target; if (t && t.isConnected === false && t.closest && t.closest("td.gc") && ev.clientX != null) t = document.elementFromPoint(ev.clientX, ev.clientY); return gridCellOf(t); }
+document.addEventListener("mousedown", function(ev){ if (!gridOn() || S.sheet || ev.button !== 0) return; var c = gridCellEv(ev); if (!c) return;
+  if (c.t.closest(".gdots")) return;
+  ev.preventDefault(); var gw = document.getElementById("gwrap"); if (gw && document.activeElement !== gw) gw.focus({ preventScroll: true });
+  gridSelect(c.i, c.j, ev.shiftKey); GRID.drag = true; });
+document.addEventListener("mouseover", function(ev){ if (!GRID.drag || !gridOn()) return; if (!(ev.buttons & 1)) { GRID.drag = false; return; } var c = gridCellOf(ev.target); if (c) gridSelect(c.i, c.j, true); });
+document.addEventListener("mouseup", function(){ GRID.drag = false; });
+document.addEventListener("dblclick", function(ev){ if (!gridOn() || S.sheet) return; var c = gridCellEv(ev); if (!c || c.t.closest(".gdots")) return; gridSelect(c.i, c.j); gridStartEdit(null); });
+document.addEventListener("contextmenu", function(ev){ if (!gridOn() || S.sheet) return; var c = gridCellEv(ev); if (!c) return; var x = gridSlotAt(c.i, c.j);
+  if (!x || !gridCellCan(c.i, c.j)) return; ev.preventDefault(); gridSelect(c.i, c.j); A.gridDetails({ id: x.id }); });
+/* ---- buttons ---- */
+A.gridTab = function(d){ gridCancelEdit(); GRID.tab = d.v; LS.set("roster.gridTab", d.v); GRID.cur = GRID.end = null; render(); };
+A.gridPage = function(d){ gridCancelEdit(); var v = +d.v; GRID.start = v === 0 ? null : isoAdd(GRID.start || TODAY, v * 28); render(); };
+A.gridMine = function(d, el){ gridCancelEdit(); GRID.mine = !!el.checked; LS.set("roster.gridMine", GRID.mine ? null : "0"); render.same = true; render(); };
+/* the spot's own sheet (pick someone, flag, note, leave open): the one Schedule opens */
+A.gridDetails = function(d){ var x = slot(d.id); if (!x || !gridCan(x.team)) return; gridCancelEdit(); S.sheet = { s: "fill", id: x.id }; render.same = true; render(); };
+/* one date: Schedule's own Publish sheet for that service */
+A.gridPub = function(d){ if (!svc(d.id)) return; gridCancelEdit(); S.adminSid = d.id; S.sheet = { s: "publish" }; render.same = true; render(); };
+SHEETS.gridPubAll = function(){ var l = gridPubList(); if (!l.length) return '<h4>All published</h4><p class="s">There are no changes to publish in these weeks.</p><div class="btns"><button class="btn sec" data-a="closeSheet">OK</button></div>';
+  return '<h4>Publish ' + l.length + ' service' + (l.length > 1 ? 's' : '') + '?</h4><p class="s">Volunteers whose spots changed are told, as when you publish from Schedule.</p><div class="grp">'
+    + l.map(function(o){ return '<div class="row" style="min-height:44px;padding:8px 14px"><div class="m"><div class="t" style="font-size:15px">' + esc(dShort(o.sv.date) + " · " + gridSvcName(o.sv.svc)) + '</div></div><span class="chip c-warn">' + (o.sv.published ? o.n + ' change' + (o.n === 1 ? '' : 's') : 'Not published') + '</span></div>'; }).join("")
+    + '</div><div class="btns"><button class="btn" data-a="gridPubAll">Publish ' + l.length + '</button><button class="btn sec" data-a="closeSheet">Not yet</button></div>'; };
+A.gridPubAll = function(){ var l = gridPubList(), keep = S.adminSid, sc = gridScope(), who = {}, told;
+  l.forEach(function(o){ var first = !o.sv.published; S.slots.forEach(function(x){ if (x.sid === o.sv.id && x.person && x.status !== "declined" && (first || x.dirty) && (!sc || sc.indexOf(x.team) >= 0)) who[x.person] = 1; }); });
+  told = Object.keys(who).length;
+  var t = toast; toast = function(){}; /* one message at the end, not one per service */
+  try { l.forEach(function(o){ S.adminSid = o.sv.id; A.publish({}, null); }); } finally { toast = t; }
+  S.adminSid = svc(keep) ? keep : S.adminSid; S.sheet = null;
+  toast("Published " + l.length + " service" + (l.length === 1 ? "" : "s") + "." + (told > 0 ? " " + told + " volunteer" + (told === 1 ? "" : "s") + " told." : "")); render.same = true; render(); };
+SHEETS.gridClear = function(){ var l = GRID.clear || []; if (!l.length) return '';
+  return '<h4>Clear ' + l.length + ' spots?</h4><p class="s">They become open spots. Like every change here, it is a draft until you publish, and Ctrl+Z puts them back.</p>'
+    + '<div class="btns"><button class="btn danger" data-a="gridClearGo">Clear ' + l.length + ' spots</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.gridClearGo = function(){ var l = GRID.clear || []; GRID.clear = null; S.sheet = null; render.same = true; render();
+  gridDo(l.map(slot).filter(function(x){ var sv = x && svc(x.sid); return sv && sv.date >= TODAY && gridCan(x.team) && (x.person || x.status !== "open"); }).map(function(x){ return [x, null]; })); };
+/* ---- getting there: a Grid tab and a More row on a wide screen, for admins and team leaders ---- */
+var GRID_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 15h18M9 4v16M15 4v16"/></svg>';
+var baseTabbarGrid = tabbar;
+tabbar = function(){ var h = baseTabbarGrid(); if (S.view !== "admin" || !gridWide()) return h;
+  var b = '<button data-a="tab" data-v="grid"' + (S.tab.admin === "grid" && !S.stack.length ? ' aria-current="page"' : '') + '>' + GRID_ICON + 'Grid</button>';
+  var i = h.indexOf('<button data-a="tab" data-v="more"'); return i < 0 ? h.replace('</nav>', b + '</nav>') : h.slice(0, i) + b + h.slice(i); };
+var baseAdminMoreGrid = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMoreGrid(o); if (!r || !r.body || !gridWide() || S.view !== "admin") return r;
+  r.body = '<div class="lbl">On a laptop</div><div class="grp">' + row("Grid", "Fill the roster like a spreadsheet", "tab", "grid") + '</div>' + r.body; return r; };
+/* ---- redraws: keep the selection, a name being typed, where the grid was scrolled and the keyboard ---- */
+var baseRenderGrid = render;
+render = function(){
+  var gw = document.getElementById("gwrap"), had = !!gw && document.activeElement === gw;
+  if (gw) { GRID.sx = gw.scrollLeft; GRID.sy = gw.scrollTop; }
+  baseRenderGrid();
+  var on1 = gridOn(); document.body.classList.toggle("gridOn", on1);
+  if (!on1) { if (GRID.edit) gridCancelEdit(); return; }
+  if (S.sheet && GRID.edit) gridCancelEdit();
+  if (S.sheet && S.sheet.s === "gridClear") { var gcb = document.querySelector('.sheet [data-a="gridClearGo"]'); if (gcb && document.activeElement !== gcb) gcb.focus({ preventScroll: true }); }
+  var nw = document.getElementById("gwrap"), sig = GRID.tab + "|" + (GRID.start || "") + "|" + GRID.mine;
+  if (!nw || !GI) { GRID.sig = sig; if (GRID.edit) gridCancelEdit(); return; }
+  gridRefs();
+  if (sig === GRID.sig) { nw.scrollLeft = GRID.sx; nw.scrollTop = GRID.sy; } else { GRID.sx = GRID.sy = 0; }
+  GRID.sig = sig;
+  nw.addEventListener("scroll", function(){ GRID.sx = nw.scrollLeft; GRID.sy = nw.scrollTop; if (GRID.edit) gridPlace(); }, { passive: true });
+  if (!GRID.cur && GI.rows.length && GI.cols.length) GRID.cur = gridAt(0, 0);
+  gridSelPaint();
+  if (GRID.edit) { gridPlace(); if (GRID.edit && document.activeElement !== GRID.edit.inp && !S.sheet) GRID.edit.inp.focus({ preventScroll: true }); return; }
+  var ae = document.activeElement;
+  if (!S.sheet && (had || !ae || ae === document.body)) nw.focus({ preventScroll: true }); };
+var gridResizeT = null, gridWasWide = gridWide();
+window.addEventListener("resize", function(){ if (!loaded) return; if (GRID.edit) gridPlace(); clearTimeout(gridResizeT);
+  gridResizeT = setTimeout(function(){ var w = gridWide(); if (w === gridWasWide) return; gridWasWide = w; if (S.view === "admin") { render.same = true; render(); } }, 150); });
+/* perm: the ‹ back arrow in the grid's own header, as on every other screen */
+var basePatchNavGrid = patchNav;
+patchNav = function(){ var g = document.querySelector("#app .ghd");
+  if (g) { if (canBack() && !g.querySelector('[data-a="back"]')) g.insertAdjacentHTML("afterbegin", NAV_BACK); return; }
+  return basePatchNavGrid(); };
+
 /* ---------- WhatsApp reminders v2 (Dec 1) ----------
    Owner: a finer schedule, a say in which reminders go out, and a way to see the exact message someone got.
    The owner keeps a short list of reminders (which services, which teams, when). Everything due at the same moment
