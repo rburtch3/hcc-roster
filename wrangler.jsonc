@@ -3,8 +3,10 @@
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
   "vars": { "SEVENSHIFTS_COMPANY_ID": "444506", "SEVENSHIFTS_LOCATION_ID": "538073", "HUB_PROJECT_ID": "hcc-follow-up-72300", "APP_URL": "https://roster.hyderabadchristiancenter.com" },
-  // WhatsApp reminders (src/wa.js): Wednesday 08:00 and Saturday 19:30 India time, written in UTC
-  "triggers": { "crons": ["30 2 * * 3", "0 14 * * 6"] },
+  // WhatsApp reminders' heartbeat (src/wa.js waTickRun): every 15 minutes it sends whatever is due at the times set in
+  // Roster under More > WhatsApp reminders. UTC quarter hours are India quarter hours (UTC+5:30), and every reminder
+  // time is on a quarter hour.
+  "triggers": { "crons": ["*/15 * * * *"] },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "ROSTER", "class_name": "RosterStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RosterStore"] }]

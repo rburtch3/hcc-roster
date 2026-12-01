@@ -6,7 +6,7 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
-import { WA_CRON, waStart, waContinue, waSend, waBody, waNumber, waEnvReady, handleWaHook, handleWaAdmin, runDay, istDate, appLink, waHookApply, waCfgPatch, waVia, waCfgOf, waText, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
+import { waContinue, handleWaHook, handleWaAdmin, waHookApply, waCfgPatch, waLoadCfg, waRulePut, waTickRun, waRunMoment, waRetry, waTestSend, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
 
 const MAX = 1_000_000;
 const MAX_CONTACTS = 200_000;
@@ -25,24 +25,35 @@ export class RosterStore extends DurableObject {
   }
   async getItem(k) { return (await this.ctx.storage.get(k)) ?? null; }
   async putItem(k, v) { await this.ctx.storage.put(k, v); }
+  /** Several keys in one write: all of them are saved, or none (up to 128 keys). */
+  async putItems(obj) { await this.ctx.storage.put(obj); }
+  /** { key: value } for the keys that exist (up to 128 keys). */
+  async getItems(keys) { return Object.fromEntries(await this.ctx.storage.get(keys)); }
+  /** The keys under prefix, in order; start and end (not included) narrow it, as in storage.list. */
+  async listKeys(prefix, { start, end, limit } = {}) { const o = { prefix }; if (start) o.start = start; if (end) o.end = end; if (limit) o.limit = limit; return [...(await this.ctx.storage.list(o)).keys()]; }
+  async deleteKeys(keys) { for (let i = 0; i < keys.length; i += 128) await this.ctx.storage.delete(keys.slice(i, i + 128)); }
   /** Sets (or, with null, removes) one entry of the object kept at k, in one step so two saves can't undo each other. */
   async patchItem(k, name, v) { const all = (await this.ctx.storage.get(k)) || {}; if (v === null) delete all[name]; else all[name] = v; await this.ctx.storage.put(k, all); }
-  /** WhatsApp reminders: works out the run's list, then sends it in batches (an alarm brings it back for the rest). */
-  async waRunNow(kind, opts = {}) {
-    const run = await waStart(this, this.env, kind, opts);
-    if (run.skippedRun) return { ok: false, why: run.skippedRun };
-    if (run.via === "bridge") return { ok: true, via: "bridge", total: run.pending.length, sent: 0, failed: 0, left: run.pending.length, skipped: run.skipped.length }; // the bridge collects them
-    // the alarm is set first: if this call is cut off mid-batch, the alarm carries on with the rest
-    await this.ctx.storage.setAlarm(Date.now() + 60_000);
-    await this.waPump();
-    const cur = await this.getItem("waRun");
-    return { ok: true, total: run.pending.length, sent: cur.sent, failed: cur.failed, left: cur.pending.length, skipped: run.skipped.length };
-  }
-  async waPump() { const r = await waContinue(this, this.env); if (r.more) await this.ctx.storage.setAlarm(Date.now() + 60_000); else await this.ctx.storage.deleteAlarm(); }
-  async alarm() { await this.waPump(); }
-  /* the webhook's and the settings' changes, each in one step inside the store */
+  /** WhatsApp reminders' heartbeat (every 15 minutes, and after each run): sends whatever is due (src/wa.js waTickRun). */
+  async waTick(now = Date.now()) { return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
+  /** Sends a batch of the Cloud API run in progress. A new run sets the alarm first: if this call is cut off mid-batch,
+      the alarm carries on with the rest. */
+  async waKick(fresh) { if (fresh) await this.ctx.storage.setAlarm(Date.now() + 60_000); await this.waPump(); }
+  /* a run that just finished also sets the alarm: alarm() then starts the next moment that is due (a run of 20 or fewer
+     finishes in one batch, and without this the next moment waited for the heartbeat) */
+  async waPump() { const r = await waContinue(this, this.env); if (r.more || r.finished) await this.ctx.storage.setAlarm(Date.now() + 60_000); else await this.ctx.storage.deleteAlarm(); }
+  /* when a run has finished, the next moment that is due starts about a minute later, without waiting for the heartbeat */
+  async alarm() { await this.waPump(); const r = await this.getItem("waRun"); if (!r || !r.pending || !r.pending.length) await this.waTick(Date.now()); }
+  /* the admin's sends: now, again to the failed, and a test */
+  async waRunMoment(b) { return waRunMoment(this, this.env, b, { pump: (fresh) => this.waKick(fresh) }); }
+  async waRetry(id) { return waRetry(this, this.env, id, { pump: (fresh) => this.waKick(fresh) }); }
+  async waTest(to, appUrl) { return waTestSend(this, this.env, to, { appUrl }); }
+  /* the webhook's and the settings' changes, each in one step inside the store; the one-time upgrade of the settings is saved only here */
   async waHookApply(statuses) { return waHookApply(this, statuses); }
+  /* now: the heartbeat's own time, so an upgrade made inside a heartbeat dates from that heartbeat */
+  async waCfgGet(now) { return waLoadCfg(this, { now }); }
   async waCfgPatch(partial) { return waCfgPatch(this, partial); }
+  async waRulePut(b) { return waRulePut(this, b); }
   /* the Baileys bridge's calls, each in one step inside the store */
   async waClaim(max) { return waClaim(this, { max }); }
   async waDone(b) { return waDone(this, b); }
@@ -51,9 +62,11 @@ export class RosterStore extends DurableObject {
 }
 
 /**
- * /api/wa (admins): GET the reminders' settings, next runs and log; PUT { cfg } saves the settings.
- * POST /api/wa/run { kind: "wed" | "sat" } sends that run now (anyone already sent is not sent again).
- * POST /api/wa/test { to } sends one sample reminder to that number.
+ * /api/wa (admins), handled in src/wa.js handleWaAdmin: GET the reminders, Coming up and Past sends; PUT { cfg } saves the
+ * switch, the way they go out and the limit. GET /api/wa/past?id= and /api/wa/msg?key= drill into a past send.
+ * POST /api/wa/rule adds, changes or deletes a reminder; /preview shows its next send; /run { moment } sends a moment now
+ * (anyone already sent is not sent again); /retry { run } sends again to that send's failed people; /test { to } sends a test.
+ * /api/wa/bridge/* is the Baileys bridge, signed in with its own token.
  */
 async function handleWa(request, env, store, url) {
   // the Baileys bridge signs in with its own token, not a person's session
@@ -67,24 +80,7 @@ async function handleWa(request, env, store, url) {
     return json({ ok: false }, 404);
   }
   if (!(await whoIs(request, store, env)).lead) return new Response("Admins only", { status: 403 });
-  if (url.pathname === "/api/wa") return handleWaAdmin(request, store, env);
-  if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
-  let b; try { b = await request.json(); } catch { return json({ ok: false, error: "Bad JSON" }, 400); }
-  if (url.pathname === "/api/wa/run") {
-    if (b.kind !== "wed" && b.kind !== "sat") return json({ ok: false, error: "kind" }, 400);
-    return json(await store.waRunNow(b.kind, { by: "admin", force: true, day: runDay(b.kind, istDate()) }));
-  }
-  if (url.pathname === "/api/wa/test") {
-    const to = waNumber(b.to); if (!to) return json({ ok: false, error: "That number doesn't look right." }, 400);
-    const lines = ["Sunday Morning: Usher, Ushers | Please arrive 9:30 AM, starts 10:00 AM", "Sunday Evening: Altar Worker (Man), Altar Workers | Please arrive 5:30 PM, starts 6:00 PM"];
-    const sample = { params: ["Test", "tomorrow (Sunday)", ...lines], serves: lines, link: appLink(env.APP_URL || url.origin) };
-    const via = waVia(env, waCfgOf(await store.getItem("waCfg")));
-    if (via === "bridge") { await store.waQueueTest(to, waText(sample)); return json({ ok: true, queued: true }); }
-    const missing = waEnvReady(env); if (missing.length) return json({ ok: false, error: "Not set up: " + missing.join(", ") }, 503);
-    const r = await waSend(env, waBody(to, sample.params, env));
-    return json(r, r.ok ? 200 : 502);
-  }
-  return json({ ok: false }, 404);
+  return handleWaAdmin(request, store, env);
 }
 
 const json = (body, status = 200) =>
@@ -413,10 +409,11 @@ export async function handleCal(request, store) {
 }
 
 export default {
-  /** Cloudflare's timer: Wednesday 08:00 and Saturday 19:30 India time send the WhatsApp reminders (wrangler.jsonc "triggers"). */
+  /** Cloudflare's timer, every 15 minutes (wrangler.jsonc "triggers"): the WhatsApp reminders' heartbeat sends whatever is
+      due at the times set under More > WhatsApp reminders. Any cron string is a heartbeat, so an old one still firing
+      during a deploy is only an extra check (sends are never repeated). */
   async scheduled(controller, env, ctx) {
-    const kind = WA_CRON[controller.cron]; if (!kind) return;
-    ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).waRunNow(kind, { by: "schedule" }).then((r) => { if (!r.ok) console.log("WhatsApp " + kind + " run not sent: " + r.why); }));
+    ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).waTick(Date.now()).then((r) => { if (r && r.skippedRun) console.log("WhatsApp reminders not sent: " + r.skippedRun); }));
   },
   async fetch(request, env) {
     const url = new URL(request.url);

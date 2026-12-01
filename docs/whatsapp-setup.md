@@ -1,11 +1,13 @@
 # WhatsApp reminders: setup
 
-Roster sends each person who serves a WhatsApp reminder through the official WhatsApp Cloud API (Meta):
+Roster sends each person who serves a WhatsApp reminder through the official WhatsApp Cloud API (Meta), at the times set in Roster under **More > WhatsApp reminders**. Each reminder says which services, which teams and when (the same day, the day before, 2, 3 or 7 days before at a time, or a number of hours before the arrive time). You can have up to 10. Reminders due at the same time go out as one message per person.
 
-- **Wednesday 08:00** (India time) for Wednesday evening.
-- **Saturday 19:30** for Sunday morning and Sunday evening, in one message.
+The two reminders Roster starts with are the ones it always sent:
 
-The code is in `src/wa.js`. The timer is under `triggers` in `wrangler.jsonc`. The admin screen is More > WhatsApp reminders.
+- **Wednesday evening**: the same day at 8:00 AM (India time).
+- **Sunday services**: the day before at 7:30 PM, for Sunday morning and Sunday evening in one message.
+
+The code is in `src/wa.js`. Roster checks every 15 minutes for reminders that are due (`triggers` in `wrangler.jsonc`). If it misses a time, it still sends up to 2 hours late, but never after the person's arrive time; after that the send shows as "Missed" in Past sends.
 
 Meta charges for each reminder: a "utility" template, about ₹0.12 each in India. Replies to people who message the number are free. Meta needs a card on file.
 
@@ -41,7 +43,7 @@ WhatsApp's terms don't allow unofficial clients and can ban the number. Use a sp
 6. In Roster, open **More > WhatsApp reminders**. It shows "Baileys bridge (testing)" and "Running, WhatsApp connected".
 7. **Send a test** to your own number. Then switch **Send reminders** on.
 
-The bridge must be running at 08:00 on Wednesdays and 19:30 on Saturdays, and the Mac must not be asleep. Reminders wait for it if it is off, and are dropped once the arrive time has passed. Run only one bridge at a time. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
+The bridge must be running at the times set in Roster under More > WhatsApp reminders, and the Mac must not be asleep. Reminders wait for it if it is off, and are dropped once the arrive time has passed. Run only one bridge at a time. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
 
 When the Cloud API is set up too, the admin screen lets you choose which one sends.
 
@@ -137,13 +139,13 @@ Switch the app to **Live** (top of the app dashboard). Meta asks for a privacy p
 
 1. Go to **More > WhatsApp reminders**. It should no longer say "Not set up yet".
 2. **Send a test** to your own WhatsApp number. You should get the reminder.
-3. Check who will get the next Wednesday and Saturday messages, and who won't and why.
+3. Under **Coming up**, tap each send to check who will get it, and who won't and why. Tap a reminder to change its services, teams or time.
 4. Add the missing phone numbers on each person's page.
 5. Switch **Send reminders** on.
 
 ## If something goes wrong
 
-The admin screen shows each message: sent, delivered, read, or failed with Meta's reason.
+Under **Past sends**, tap a send, then a person: it shows the exact message they got, and when it was sent, delivered and read, or why it failed.
 
 | Error | Meaning | What to do |
 |---|---|---|
@@ -152,6 +154,6 @@ The admin screen shows each message: sent, delivered, read, or failed with Meta'
 | 190 or 401 | Token expired or wrong | Make a new one, step 2.6 |
 | 131048 / 131049 | Meta limited the number | Wait a day; keep messages to rostered people only |
 
-If there is no connection or Meta is busy, Roster tries again a minute later, up to three times. Other failures stay failed: fix the cause, then use **Send … now** on the admin screen. It sends only to the people who haven't had that reminder. Nobody gets the same reminder twice.
+If Meta is busy, Roster tries again a minute later, up to three times. If Meta doesn't answer at all, the message shows as "Not sure": Meta may have sent it, so Roster doesn't send it again. Other failures stay failed: fix the cause, then open that send in **Past sends** and tap **Send again to … failed**. It sends only to the people whose message failed and whose arrive time hasn't passed. To send a coming reminder early, open it under **Coming up** and tap **Send these now**. Nobody gets the same reminder twice.
 
 People can turn reminders off in **More > Notifications > WhatsApp reminders**. Replies sent to the number are not read by Roster.

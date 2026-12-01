@@ -3972,6 +3972,405 @@ render = function(){
       try { if (focus.a != null) f.setSelectionRange(focus.a, focus.b); } catch (e) {} } }
   KEEP.sig = viewSig(); KEEP.snap = loaded ? snapshot() : ""; };
 
+/* ---------- WhatsApp reminders v2 (Dec 1) ----------
+   Owner: a finer schedule, a say in which reminders go out, and a way to see the exact message someone got.
+   The owner keeps a short list of reminders (which services, which teams, when). Everything due at the same moment
+   goes out as one message per person. Coming up shows what will go, Past sends shows what went, and each person's
+   message opens with its exact text and its sent, delivered and read times. The server does the sending (src/wa.js);
+   this only reads and saves through /api/wa*. */
+ADMIN_ONLY.waRule = 1; ADMIN_ONLY.waNext = 1; ADMIN_ONLY.waPast = 1;
+var WA_MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+var baseScreenOk30 = screenOk;
+screenOk = function(e){ if (!baseScreenOk30(e)) return false;
+  /* an address with a broken id closes back to the list instead of opening an empty editor */
+  if (e.s === "waRule") return e.id === "new" || /^[a-z0-9]{2,12}$/.test(String(e.id || ""));
+  if (e.s === "waNext") return WA_MOMENT.test(String(e.id || ""));
+  if (e.s === "waPast") return !!e.id;
+  return true; };
+var waCss = document.createElement("style");
+/* one light bubble colour: the app's dark mode only changes the page frame, so a dark bubble would hide the text */
+waCss.textContent = '.wa-bubble{background:var(--wa-soft);color:var(--ink);border-radius:10px;padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere;font:15px/20px var(--font)}'
+  + '.wa-btn{display:block;border-top:1px solid var(--line);margin-top:8px;padding-top:8px;text-align:center;color:var(--accent);text-decoration:none;font-weight:500;white-space:normal}'
+  + '.wa-warn{color:var(--late)}.small.wa-warn{color:var(--late)}.wa-vals{font:12px/18px ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);margin:4px 4px 0}'
+  + '.wa-chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.wa-old{opacity:.55}.row .wa-r{font:400 14px/19px var(--font);color:var(--muted);text-align:right;white-space:nowrap}'
+  + '.wa-times .row{min-height:44px;padding-top:8px;padding-bottom:8px}';
+document.head.appendChild(waCss);
+
+/* reasons someone gets no message, in plain words; "over the limit of N" carries the real limit */
+WA_WHY["too late"] = "Too late: their arrive time had passed"; WA_WHY["not published yet"] = "Not published yet";
+function waWhy(w){ var m = /^over the limit of (\d+)/.exec(w || ""); if (m) return "Over the limit of " + m[1] + " messages";
+  w = String(w || ""); return WA_WHY[w] || (w.charAt(0).toUpperCase() + w.slice(1)); }
+waChip = function(s){ var c = { read: "c-ok", delivered: "c-ok", sent: "c-acc", failed: "c-late", unknown: "c-warn", pending: "c-acc" }[s] || "c-mut";
+  var t = { unknown: "Not sure", pending: "Sending", waiting: "Waiting" }[s] || (s ? s.charAt(0).toUpperCase() + s.slice(1) : "");
+  return '<span class="chip ' + c + '">' + esc(t) + '</span>'; };
+/* "2026-12-05T19:30" -> "Sat 5 Dec · 7:30 PM" (moments are India time) */
+function waMoment(k){ if (!WA_MOMENT.test(k || "")) return ""; return dShort(k.slice(0, 10)) + " · " + fmtMins(+k.slice(11, 13) * 60 + +k.slice(14, 16)); }
+function waKeyOf(ms){ return new Date(ms + 330 * 60000).toISOString().slice(0, 16); }
+function waIstMs(iso, mins){ return Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + mins * 60000 - 330 * 60000; }
+/* a time today shows as "7:45 PM", any other day with its date */
+function waClockText(ms){ var k = waKeyOf(ms); return k.slice(0, 10) === waKeyOf(Date.now()).slice(0, 10) ? fmtMins(+k.slice(11, 13) * 60 + +k.slice(14, 16)) : waWhen(ms); }
+/* numbers in lists are masked; the message sheet shows the whole number */
+function waDigits(to){ return String(to || "").replace(/\D/g, ""); }
+/* no-break spaces keep a masked number on one line */
+function waMask(to){ var d = waDigits(to); if (d.length < 10) return d ? "•••••\u00a0" + d.slice(-3) : ""; return (d.length > 10 ? "+" + d.slice(0, d.length - 10) + "\u00a0" : "") + "•••••\u00a0" + d.slice(-5); }
+function waFull(to){ var d = waDigits(to); if (d.length < 10) return d; return (d.length > 10 ? "+" + d.slice(0, d.length - 10) + " " : "") + d.slice(-10, -5) + " " + d.slice(-5); }
+function waPeople(n){ return n + (n === 1 ? " person" : " people"); }
+var WA_BY = { schedule: "By schedule", catchup: "Sent late", admin: "Sent by hand", retry: "Sent again", test: "Test", missed: "Missed" };
+function waRunName(r){ if (r.kind === "test") return "Test"; if (r.ruleNames && r.ruleNames.length) return r.ruleNames.join(", "); return (WA_RUNS[r.kind] || ["Reminder"])[0]; }
+/* a send by hand, a send again or a late send shows when it really went (a send-now for Saturday made on Tuesday is not a
+   Saturday send); waRunFor says which moment it was for */
+function waRunWhen(r){ if ((r.by === "admin" || r.by === "retry" || r.by === "catchup") && r.at) return waMoment(waKeyOf(r.at));
+  return r.moment && WA_MOMENT.test(r.moment) ? waMoment(r.moment) : r.at ? waMoment(waKeyOf(r.at)) : ""; }
+function waRunFor(r){ return r.moment && WA_MOMENT.test(r.moment) && waRunWhen(r) !== waMoment(r.moment) ? "For " + waMoment(r.moment) : ""; }
+/* how many get a coming send; after a send-now it stays listed with nobody left, and "0 people" would read as nobody gets it */
+function waCount(x){ var n = x.people || 0, a = x.sentAlready || 0; return !n && a ? "Sent already to " + waPeople(a) : waPeople(n) + (a ? " · " + a + " sent already" : ""); }
+/* "fetch failed" or a timeout means WhatsApp didn't answer: say that, not the browser's words */
+function waErr(code, error){ return code === "network" ? "WhatsApp didn't answer" : error || ""; }
+function waRules(){ return (WAD && WAD.cfg && WAD.cfg.rules) || []; }
+function waInfo(id){ return ((WAD && WAD.rules) || []).filter(function(x){ return x.id === id; })[0] || null; }
+function waSvcName(k){ return k === "*" ? "All services" : (SVC[k] && SVC[k].name) || k; }
+/* button false: a stored message that had none (the bridge sends plain text with the link in it) */
+function waBubble(text, button){ var b = button === false ? '' : button && button.url ? '<a class="wa-btn" href="' + esc(button.url) + '" target="_blank" rel="noopener">' + esc(button.label || "See More Details") + ' ↗</a>'
+    : '<span class="wa-btn">' + esc((button && button.label) || "See More Details") + ' ↗</span>';
+  return '<div class="wa-bubble">' + esc(text || "") + b + '</div>'; }
+function waVals(params){ return (params || []).map(function(p, i){ return "{{" + (i + 1) + "}} " + p; }).join("\n"); }
+function waTop(){ return S.stack[S.stack.length - 1]; }
+/* redraw only if that screen (or sheet) is still the one showing; a box being typed in keeps its cursor */
+function waRedraw(s, id, sheet){ var t = sheet ? S.sheet : waTop(); if (!t || t.s !== s || String(t.id) !== String(id)) return;
+  var a = document.activeElement, fid = a && a.id && app.contains(a) ? a.id : "", p0 = null, p1 = null; try { p0 = a.selectionStart; p1 = a.selectionEnd; } catch (e) {}
+  render.same = true; render();
+  if (fid) { var f = document.getElementById(fid); if (f && document.activeElement !== f) { f.focus(); try { if (p0 != null) f.setSelectionRange(p0, p1); } catch (e) {} } } }
+/* refresh the list in the background, keeping what is on screen until the new copy arrives */
+function waRefresh(){ waBusy = false; loadWa(true); }
+waSave = function(cfg){ return postJ("/api/wa", { cfg: cfg }, "PUT").then(function(x){ if (x.s === 200) waRefresh(); else toast("Couldn't save that. Try again."); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+
+/* drafts of the reminder being edited, previews of coming sends, past sends and single messages, all kept on this
+   phone only while the WhatsApp screens are open; back on the list they are dropped so the next look is fresh */
+var WAR = {}, WAN = {}, WAP = {}, WAM = {}, WAPF = {}, WA_SEQ = 0;
+
+/* ---- the list ---- */
+function waClock(){ var t = WAD.tick; if (!t) return { ok: false, t: "Roster's clock hasn't run yet. Reminders may be late." };
+  return Date.now() - t > 40 * 60000 ? { ok: false, t: "Roster's clock last ran " + waClockText(t) + ". Reminders may be late." } : { ok: true, t: "Checked " + waClockText(t) }; }
+function waRuleRow(r){ var x = waInfo(r.id) || {}, svcs = x.svcLabel || (r.svcs || []).map(waSvcName).join(", ");
+  var title = r.name || svcs || "Reminder", team = x.teamLabel && x.teamLabel !== "All teams" ? x.teamLabel : "";
+  var sub = [x.label, r.name ? svcs : "", team].filter(Boolean).join(" · "), w = x.warnings || [];
+  var nx = r.on && x.next ? "Next: " + waMoment(x.next.moment) + " · " + waCount(x.next) : "";
+  return '<div class="row tap" data-a="push" data-s="waRule" data-id="' + esc(r.id) + '"><div class="m"><div class="t">' + esc(title) + '</div>'
+    + (sub ? '<div class="s">' + esc(sub) + '</div>' : '') + (nx ? '<div class="s">' + esc(nx) + '</div>' : '')
+    + (w.length ? '<div class="s wa-warn">' + esc(w[0]) + (w.length > 1 ? ' (and ' + (w.length - 1) + ' more)' : '') + '</div>' : '') + '</div>'
+    + (r.on ? '<span class="chip c-ok">On</span>' : '<span class="chip c-mut">Off</span>') + '<span class="chev">›</span></div>'; }
+function waRunRow(r){ var name = waRunName(r);
+  if (r.by === "missed") return '<div class="row"><div class="m"><div class="t">' + esc(waRunWhen(r)) + ' · Missed</div><div class="s">' + esc(name) + '. Roster\'s clock didn\'t run. Nobody was sent this.</div></div></div>';
+  var by = r.by && r.by !== "schedule" && r.by !== "test" && WA_BY[r.by] ? ' · ' + WA_BY[r.by].toLowerCase() : '';
+  var n = [r.kind === "test" ? "" : name, (r.sent || 0) + ' sent', r.failed ? r.failed + ' failed' : '', r.unknown ? r.unknown + ' not sure' : '', r.skipped && r.skipped.length ? r.skipped.length + ' not sent' : ''].filter(Boolean).join(" · ");
+  var fr = waRunFor(r);
+  return '<div class="row tap" data-a="push" data-s="waPast" data-id="' + esc(r.id) + '"><div class="m"><div class="t">' + esc((r.kind === "test" ? "Test · " : "") + waRunWhen(r) + by) + '</div><div class="s">' + esc(n) + '</div>' + (fr ? '<div class="s">' + esc(fr) + '</div>' : '') + '</div><span class="chev">›</span></div>'; }
+/* published services no reminder covers, one service per line: "Revival (Mon 7 Dec, Tue 8 Dec)" */
+function waUncovered(unc){ var by = {}, order = [];
+  unc.forEach(function(u){ var n = u.label || waSvcName(u.svc); if (!by[n]) { by[n] = []; order.push(n); } if (u.date && n.indexOf(dShort(u.date)) < 0) by[n].push(dShort(u.date)); });
+  return order.map(function(n){ return n + (by[n].length ? " (" + by[n].join(", ") + ")" : ""); }).join(", "); }
+SCREENS.waAdmin = function(){ loadWa(); var head = header("WhatsApp reminders");
+  WAR = {}; WAN = {}; WAP = {}; WAM = {}; WAPF = {};
+  if (!WAD) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (WAD.error || !WAD.cfg) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="waReload">Try again</button></div>' };
+  var on = WAD.cfg.on, ready = !(WAD.missing || []).length && !!WAD.via, rules = waRules(), up = WAD.upcoming || [], unc = WAD.uncovered || [];
+  var br = WAD.bridge, ago = br ? Math.round((Date.now() - br.at) / 60000) : null, live = br && ago <= 3;
+  var how = WAD.via === "bridge" ? '<div class="row"><div class="m"><div class="t">Baileys bridge (testing)</div><div class="s">' + (!br ? 'Not seen yet. Start it on the computer: node bridge.js in wa-bridge.' : live ? (br.connected ? 'Running, WhatsApp connected' + (br.me ? ' as ' + esc(String(br.me).split(":")[0].split("@")[0]) : '') : 'Running, but WhatsApp is not connected') + (br.note ? ' · ' + esc(br.note) : '') : 'Not running. Last seen ' + esc(waWhen(br.at)) + '. Reminders wait until it is back, and are dropped once their service has passed.') + '</div></div>' + (live && br.connected ? '<span class="chip c-ok">On</span>' : '<span class="chip c-late">Off</span>') + '</div>'
+    : WAD.via === "cloud" ? '<div class="row"><div class="m"><div class="t">WhatsApp Cloud API</div><div class="s">Template ' + esc(WAD.template) + '. Meta charges about ₹0.12 a reminder.</div></div></div>' : '';
+  var pickVia = WAD.can && WAD.can.cloud && WAD.can.bridge ? '<div class="pick" style="margin-top:8px">' + [["cloud", "Cloud API"], ["bridge", "Baileys bridge"]].map(function(v){ return '<button data-a="waVia" data-v="' + v[0] + '" aria-pressed="' + (WAD.via === v[0]) + '">' + v[1] + '</button>'; }).join("") + '</div>' : '';
+  var clock = waClock();
+  var body = ((WAD.missing || []).length ? '<div class="card" style="margin-bottom:12px"><div class="t">Not set up yet</div><p class="small" style="margin:4px 0 0">Add in Cloudflare: ' + esc(WAD.missing.join(", ")) + '. See docs/whatsapp-setup.md.</p></div>' : '')
+    + (how ? '<div class="lbl" style="margin-top:0">Sending through</div><div class="grp">' + how + '</div>' + pickVia : '')
+    + (WAD.via === "cloud" && !WAD.hook ? '<p class="small" style="margin:6px 4px 0">Delivery receipts (delivered, read) are off until the webhook settings (WA_APP_SECRET, WA_VERIFY_TOKEN) are added.</p>' : '')
+    + '<div class="grp mt"><label class="row tap"><div class="m"><div class="t">Send reminders</div><div class="s">' + (on ? 'On' + (ready && clock.ok ? ' · ' + esc(clock.t) : '') : 'Off. Nothing goes out.') + '</div></div><input type="checkbox" class="tog" data-a="waOn"' + (on ? ' checked' : '') + '></label></div>'
+    + (on && ready && !clock.ok ? '<p class="small wa-warn" style="margin:6px 4px 0">' + esc(clock.t) + '</p>' : '')
+    + '<p class="small" style="margin:6px 4px 0">Each person can turn theirs off in Notifications.</p>';
+  /* the reminders */
+  body += '<div class="lbl">Reminders</div>' + (rules.length ? '<div class="grp">' + rules.map(waRuleRow).join("") + '</div>' : '<div class="grp"><div class="row"><div class="m"><div class="s">No reminders yet. Add one to start.</div></div></div></div>')
+    + (rules.length >= 10 ? '<p class="small" style="margin:8px 4px 0">You can have up to 10 reminders. Delete one to add another.</p>' : '<div class="btns"><button class="btn sec" data-a="push" data-s="waRule" data-id="new">+ Add a reminder</button></div>')
+    + (WAD.week && WAD.week.messages ? '<p class="small" style="margin:8px 4px 0">About ' + WAD.week.messages + ' message' + (WAD.week.messages === 1 ? '' : 's') + ' in the next week' + (+WAD.week.rupees ? ', about ₹' + (WAD.week.rupees < 1 ? '1' : Math.round(WAD.week.rupees)) : '') + '.</p>' : '');
+  /* coming up: every reminder due at the same moment, merged */
+  body += '<div class="lbl">Coming up</div>'
+    + (!ready ? '<p class="small" style="margin:0 4px 8px">Not set up yet, so nothing goes out.</p>' : !on ? '<p class="small wa-warn" style="margin:0 4px 8px">Reminders are off. Nothing goes out.</p>' : '')
+    + (up.length ? '<div class="grp' + (on && ready ? '' : ' wa-old') + '">' + up.map(function(u){ var s = [(u.svcLabels || []).join(", "), waCount(u), u.notGetting ? u.notGetting + ' not getting one' : ''].filter(Boolean).join(" · ");
+        return '<div class="row tap" data-a="push" data-s="waNext" data-id="' + esc(u.moment) + '"><div class="m"><div class="t">' + esc(waMoment(u.moment)) + '</div><div class="s">' + esc(s) + '</div>' + (u.ruleNames && u.ruleNames.length ? '<div class="s">' + esc(u.ruleNames.join(", ")) + '</div>' : '') + '</div><span class="chev">›</span></div>'; }).join("") + '</div>'
+      : '<div class="grp"><div class="row"><div class="m"><div class="s">Nothing coming up in the next 2 weeks.</div></div></div></div>')
+    + (unc.length ? '<p class="small wa-warn" style="margin:8px 4px 0">No reminder covers ' + esc(waUncovered(unc)) + '. Add ' + (unc.length === 1 ? 'it' : 'them') + ' to a reminder, or pick All services.</p>' : '');
+  if (WAD.run && WAD.run.pending && WAD.run.pending.length) body += '<div class="card mt"><div class="t">Sending now</div><p class="small" style="margin:4px 0 0">' + (WAD.run.sent || 0) + ' sent, ' + WAD.run.pending.length + ' to go. ' + (WAD.run.via === "bridge" ? 'The bridge sends one every 20 to 45 seconds.' : 'The rest go out a minute apart.') + '</p></div>';
+  body += '<div class="lbl">Send a test</div><div style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="field" id="waTestTo" type="tel" inputmode="tel" placeholder="Your WhatsApp number" autocomplete="tel"><button class="btn sm soft" data-a="waTest">Send</button></div>'
+    + '<p class="small" style="margin:6px 4px 0">Sends the next reminder\'s message to this number, with "Test" as the name. A sample when nothing is coming up.</p>';
+  if (WAD.tests) body += '<p class="small" style="margin:8px 4px 0">' + WAD.tests + ' test message' + (WAD.tests > 1 ? 's' : '') + ' waiting for the bridge.</p>';
+  var runs = WAD.runs || [], tests = WAD.testRuns || [];
+  body += '<div class="lbl">Past sends</div>' + (runs.length ? '<div class="grp">' + runs.map(waRunRow).join("") + '</div>' : '<div class="grp"><div class="row"><div class="m"><div class="s">Nothing sent yet.</div></div></div></div>');
+  if (tests.length) body += '<div class="lbl sm">Tests</div><div class="grp">' + tests.map(waRunRow).join("") + '</div>';
+  return { head: head, body: body }; };
+
+/* ---- the reminder editor: taps change a draft on this phone; nothing is saved until Save ---- */
+var WA_WHEN = [["0", "Same day"], ["1", "Day before"], ["2", "2 days before"], ["3", "3 days before"], ["7", "Week before"], ["arrive", "Hours before arrive"]];
+function waNewRule(){ return { name: "", on: true, svcs: [], teams: [], when: { type: "day", before: 1, at: "19:30" } }; }
+function waDraft(id){ if (WAR[id]) return WAR[id];
+  var r = id === "new" ? null : waRules().filter(function(x){ return x.id === id; })[0]; if (id !== "new" && !r) return null;
+  var w = r && r.when || {}, d = r ? { id: r.id, name: r.name || "", on: r.on !== false, svcs: (r.svcs || []).slice(), teams: (r.teams || []).slice(),
+    when: w.type === "arrive" ? { type: "arrive", hours: +w.hours || 3 } : { type: "day", before: +w.before || 0, at: w.at || "19:30" } } : waNewRule();
+  var st = WAR[id] = { d: d, base: JSON.stringify(d), at: d.when.at || "19:30", hrs: d.when.hours || 3, pv: null, busy: false, err: "" };
+  setTimeout(function(){ waPrev(id); }, 0); return st; }
+/* what goes to the server: only the rule's own fields (the server sets since and onSince) */
+function waOut(d){ var o = { name: d.name.trim(), on: !!d.on, svcs: d.svcs.slice(), teams: d.teams.slice(), when: d.when.type === "arrive" ? { type: "arrive", hours: d.when.hours } : { type: "day", before: d.when.before, at: d.when.at } };
+  if (d.id) o.id = d.id; return o; }
+function waDirty(st){ return JSON.stringify(st.d) !== st.base; }
+function waTimingDirty(st){ var b = JSON.parse(st.base), d = st.d; return JSON.stringify([b.svcs, b.teams, b.when]) !== JSON.stringify([d.svcs, d.teams, d.when]); }
+var waPrevT = null;
+function waPrevSoon(id){ clearTimeout(waPrevT); waPrevT = setTimeout(function(){ waPrev(id); }, 400); }
+function waPrev(id){ var st = WAR[id]; if (!st) return;
+  /* a new seq also here, so an answer still on its way for the earlier draft is ignored */
+  if (!st.d.svcs.length) { st.seq = ++WA_SEQ; st.pv = null; st.busy = false; st.err = ""; waRedraw("waRule", id); return; }
+  var seq = st.seq = ++WA_SEQ; st.busy = true; waRedraw("waRule", id);
+  postJ("/api/wa/preview", { rule: waOut(st.d) }).then(function(x){ if (WAR[id] !== st || st.seq !== seq) return; st.busy = false;
+    if (x.s === 200 && x.j && !x.j.error) { st.pv = x.j; st.err = ""; } else { st.pv = null; st.err = (x.j && x.j.error) || "Couldn't work out the next send."; }
+    waRedraw("waRule", id); }, function(){ if (WAR[id] !== st || st.seq !== seq) return; st.busy = false; st.pv = null; st.err = "Couldn't reach Roster to work out the next send."; waRedraw("waRule", id); }); }
+function waChanged(id){ var st = WAR[id]; if (!st) return; render.same = true; waRedraw("waRule", id); waPrevSoon(id); }
+/* this week's send time already passed, but the service is still to come: the moment that was missed, so it can be sent now */
+function waPassed(d){ var now = Date.now(), best = 0, from = isoAdd(TODAY, -1), to = isoAdd(TODAY, 8);
+  S.services.forEach(function(sv){ if (sv.published === false || sv.date < from || sv.date > to) return;
+    if (d.svcs.indexOf("*") < 0 && d.svcs.indexOf(sv.svc) < 0) return;
+    /* as the server works it out: hours before the arrive time (or the start time), and nobody told after the arrive time
+       (or the end of the day when there is none) */
+    var c = SVC[sv.svc] || {}, ct = c.call || c.time, cut = waIstMs(sv.date, c.call ? minsOf(c.call) : 23 * 60 + 59), m;
+    if (d.when.type === "arrive") { if (!ct) return; m = Math.floor((waIstMs(sv.date, minsOf(ct)) - d.when.hours * 3600e3) / 900e3) * 900e3; }
+    else { var hm = String(d.when.at).split(":"); m = waIstMs(isoAdd(sv.date, -d.when.before), +hm[0] * 60 + +hm[1]); }
+    if (m < now && now < cut && m > best) best = m; });
+  return best ? waKeyOf(best) : ""; }
+var WA_NIGHT = "Before 7 AM or after 9:30 PM. People may be asleep.";
+SCREENS.waRule = function(o){ loadWa(); var isNew = o.id === "new", head = header(isNew ? "New reminder" : "Edit reminder");
+  if (!WAD) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (WAD.error || !WAD.cfg) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="waReload">Try again</button></div>' };
+  if (isNew && !WAR.new && waRules().length >= 10) return { head: head, body: '<div class="empty">You can have up to 10 reminders. Delete one to add another.</div>' };
+  var st = waDraft(o.id); if (!st) return { head: head, body: '<div class="empty">This reminder was deleted.</div>' };
+  var d = st.d, all = d.svcs.indexOf("*") >= 0, keys = Object.keys(SVC);
+  d.svcs.forEach(function(k){ if (k !== "*" && keys.indexOf(k) < 0) keys.push(k); }); /* a service no longer in Service times can still be taken off */
+  var wv = d.when.type === "arrive" ? "arrive" : String(d.when.before);
+  var times = []; for (var m = 6 * 60; m <= 22 * 60; m += 15) times.push(("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + m % 60).slice(-2));
+  if (d.when.type === "day" && times.indexOf(d.when.at) < 0) times.unshift(d.when.at);
+  var body = '<div class="lbl" style="margin-top:0">Name</div><input class="field" id="waName" maxlength="40" placeholder="Like: Sunday services" autocomplete="off" value="' + esc(d.name) + '">'
+    + '<div class="lbl">For which services</div><div class="pick">'
+    + '<button data-a="waRSvc" data-k="*" aria-pressed="' + all + '">All services</button>'
+    + keys.map(function(k){ return '<button data-a="waRSvc" data-k="' + esc(k) + '" aria-pressed="' + (!all && d.svcs.indexOf(k) >= 0) + '">' + esc(waSvcName(k)) + '</button>'; }).join("") + '</div>'
+    + (all ? '<p class="small" style="margin:6px 4px 0">Every service, including new ones and one-off services.</p>' : '')
+    + '<div class="lbl">For which teams</div><div class="pick">'
+    + '<button data-a="waRTeam" data-k="" aria-pressed="' + !d.teams.length + '">All teams</button>'
+    + Object.keys(POOL).concat(d.teams.filter(function(t){ return !POOL[t]; })).map(function(t){ return '<button data-a="waRTeam" data-k="' + esc(t) + '" aria-pressed="' + (d.teams.indexOf(t) >= 0) + '">' + esc(t) + '</button>'; }).join("") + '</div>'
+    + '<div class="lbl">When</div><div class="pick">' + WA_WHEN.map(function(w){ return '<button data-a="waRWhen" data-v="' + w[0] + '" aria-pressed="' + (wv === w[0]) + '">' + w[1] + '</button>'; }).join("") + '</div>'
+    + (d.when.type === "arrive"
+      ? '<label class="fl" for="waHrs">How long before the arrive time</label><select class="field" id="waHrs">' + [1,2,3,4,5,6,7,8,9,10,11,12].map(function(h){ return '<option value="' + h + '"' + (h === d.when.hours ? ' selected' : '') + '>' + h + (h === 1 ? ' hour' : ' hours') + ' before arrive</option>'; }).join("") + '</select>'
+      : '<label class="fl" for="waAt">Time (India)</label><select class="field" id="waAt">' + times.map(function(t){ return '<option value="' + t + '"' + (t === d.when.at ? ' selected' : '') + '>' + fmtMins(+t.slice(0, 2) * 60 + +t.slice(3, 5)) + '</option>'; }).join("") + '</select>');
+  /* next send: a sample of the message that would go out, worked out by the server from this draft */
+  var pv = st.pv, nx = pv && pv.next, items = (pv && pv.items) || [], skipped = (pv && pv.skipped) || [], card;
+  if (!d.svcs.length) card = '<p class="small" style="margin:0 4px">Pick at least one service.</p>';
+  else if (!pv) card = '<p class="small" style="margin:0 4px">' + esc(st.busy || !st.err ? "Working out the next send…" : st.err) + '</p>';
+  else if (!nx) card = '<p class="small" style="margin:0 4px">' + (d.on ? 'No services in the next 2 weeks for this reminder.' : 'This reminder is off, so nothing goes out.') + '</p>';
+  else { var canOpen = !waDirty(st) && !isNew && d.on, sub = [waPeople(items.length), skipped.length ? skipped.length + ' not getting one' : ''].filter(Boolean).join(" · ");
+    card = '<div class="grp' + (st.busy ? ' wa-old' : '') + '"><div class="row' + (canOpen ? ' tap" data-a="push" data-s="waNext" data-id="' + esc(nx.moment) : '') + '"><div class="m"><div class="t">' + esc(waMoment(nx.moment)) + '</div><div class="s">' + esc(sub) + '</div>'
+      + (canOpen ? '' : '<div class="s">' + (d.on ? 'Save to see everyone on the list.' : 'The reminder is off, so this won\'t go out.') + '</div>') + '</div>' + (canOpen ? '<span class="chev">›</span>' : '') + '</div>'
+      + (items.length ? '<div style="padding:0 14px 14px"><p class="small" style="margin:0 0 6px">Message to ' + esc(items[0].name) + '</p>' + waBubble(items[0].text) + '</div>' : '<div style="padding:0 16px 14px" class="small">Nobody to send to yet.</div>') + '</div>'; }
+  var warns = ((pv && pv.warnings) || []).slice(), merged = (pv && pv.mergedWith) || [];
+  /* the server words most warnings; these few are also worked out here so they show while the preview loads */
+  var at = d.when.type === "day" ? d.when.at : nx && WA_MOMENT.test(nx.moment) ? nx.moment.slice(11) : "";
+  if (at && (at < "07:00" || at > "21:30") && !warns.some(function(w){ return /asleep/.test(w); })) warns.push(WA_NIGHT);
+  merged.forEach(function(n){ if (!warns.some(function(w){ return w.indexOf(n) >= 0; })) warns.push("Goes out with " + n + " at the same time: one message each."); });
+  /* a new time that has already passed this week skips this week (critique 21): say so, and offer to send it now */
+  var pk = d.on ? waPassed(d) : "", told = warns.some(function(w){ return /^This week's time has passed/.test(w); });
+  if (pk && !told && nx && (isNew || waTimingDirty(st))) { warns.push("This week's time has passed. First send: " + dShort(nx.moment.slice(0, 10)) + "."); told = true; }
+  var passed = told && pk && (WAD.missing || []).length === 0 && WAD.via ? pk : "";
+  body += '<div class="lbl">Next send</div>' + card
+    + (warns.length ? '<div style="margin:8px 4px 0">' + warns.map(function(w){ return '<p class="small wa-warn" style="margin:0 0 4px">' + esc(w) + '</p>'; }).join("") + '</div>' : '')
+    + (passed ? '<div class="btns"><button class="btn soft" data-a="waRSave" data-id="' + esc(o.id) + '" data-run="' + esc(passed) + '">Save and send this week\'s now</button></div>' : '')
+    + '<div class="grp mt"><label class="row tap"><div class="m"><div class="t">Reminder on</div><div class="s">' + (d.on ? 'Sends at its time' : 'Off: sends nothing until it is on') + '</div></div><input type="checkbox" class="tog" data-a="waROn" data-id="' + esc(o.id) + '"' + (d.on ? ' checked' : '') + '></label></div>'
+    + '<div class="btns"><button class="btn" data-a="waRSave" data-id="' + esc(o.id) + '">Save</button>'
+    + (isNew ? '' : '<button class="btn sec" data-a="sheet" data-s="waRuleDel" data-id="' + esc(o.id) + '">Delete reminder</button>') + '</div>'
+    + (waDirty(st) && !isNew ? '<p class="small" style="margin:8px 4px 0;text-align:center">Not saved yet.</p>' : '');
+  return { head: head, body: body }; };
+function waSt(d){ var t = waTop(); return t && t.s === "waRule" ? WAR[t.id] && { id: t.id, st: WAR[t.id] } : null; }
+A.waRSvc = function(d){ var x = waSt(); if (!x) return; var l = x.st.d.svcs, k = d.k;
+  if (k === "*") x.st.d.svcs = l.indexOf("*") >= 0 ? [] : ["*"];
+  else { l = l.filter(function(s){ return s !== "*"; }); var i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); x.st.d.svcs = l; }
+  waChanged(x.id); };
+A.waRTeam = function(d){ var x = waSt(); if (!x) return; var l = x.st.d.teams, k = d.k;
+  if (!k) x.st.d.teams = []; else { var i = l.indexOf(k); if (i >= 0) l.splice(i, 1); else l.push(k); }
+  waChanged(x.id); };
+A.waRWhen = function(d){ var x = waSt(); if (!x) return; var st = x.st;
+  st.d.when = d.v === "arrive" ? { type: "arrive", hours: st.hrs } : { type: "day", before: +d.v, at: st.at }; waChanged(x.id); };
+A.waROn = function(d, el){ var x = waSt(); if (!x) return; x.st.d.on = !!el.checked; waChanged(x.id); };
+/* the name box and the two time lists are read on change; a data-a on a list would also catch the tap that opens it */
+document.addEventListener("input", function(e){ if (!e.target || e.target.id !== "waName") return; var x = waSt(); if (x) x.st.d.name = e.target.value; });
+document.addEventListener("change", function(e){ var t = e.target; if (!t || (t.id !== "waAt" && t.id !== "waHrs")) return; var x = waSt(); if (!x) return;
+  if (t.id === "waAt") { x.st.at = t.value; if (x.st.d.when.type === "day") x.st.d.when.at = t.value; }
+  else { x.st.hrs = +t.value; if (x.st.d.when.type === "arrive") x.st.d.when.hours = +t.value; }
+  waChanged(x.id); });
+A.waRSave = function(d){ var id = d.id, st = WAR[id]; if (!st || st.saving) return;
+  var nm = document.getElementById("waName"); if (nm) st.d.name = nm.value;
+  if (!st.d.svcs.length) { toast("Pick at least one service."); return; }
+  st.saving = true;
+  postJ("/api/wa/rule", { rule: waOut(st.d) }).then(function(x){ st.saving = false; var j = x.j || {};
+    if (x.s !== 200 || !j.ok) { toast(x.s === 400 && j.error ? j.error : "Couldn't save that. Try again."); return; }
+    if (j.cfg && WAD) WAD.cfg = j.cfg; delete WAR[id];
+    var t = waTop(); if (t && t.s === "waRule" && String(t.id) === String(id)) S.stack.pop();
+    S.sheet = null; render();
+    if (d.run) waRunMoment(d.run); else toast(j.rule && j.rule.on === false || !st.d.on ? "Saved. Reminder is off." : "Saved.");
+    waRefresh(); }, function(){ st.saving = false; toast("Couldn't reach Roster. Try again."); }); };
+SHEETS.waRuleDel = function(o){ var r = waRules().filter(function(x){ return x.id === o.id; })[0]; if (!r) return '';
+  var x = waInfo(r.id) || {}, nm = r.name || x.svcLabel || "this reminder";
+  return '<h4>Delete ' + esc(nm) + '?</h4><p class="s">Messages already sent stay in Past sends.</p><div class="btns"><button class="btn danger" data-a="waRDel" data-id="' + esc(o.id) + '">Delete</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.waRDel = function(d){ var id = d.id; S.sheet = null; render.same = true; render();
+  postJ("/api/wa/rule", { id: id, remove: true }).then(function(x){ var j = x.j || {};
+    if (x.s !== 200 || !j.ok) { toast(j.error || "Couldn't delete that. Try again."); return; }
+    if (j.cfg && WAD) WAD.cfg = j.cfg; delete WAR[id];
+    var t = waTop(); if (t && t.s === "waRule" && String(t.id) === String(id)) { S.stack.pop(); render(); }
+    toast("Deleted."); waRefresh(); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+
+/* ---- one coming send: who gets it, who doesn't and why ---- */
+function waLoadNext(k){ if (WAN[k]) return; WAN[k] = { busy: true };
+  postJ("/api/wa/preview", { moment: k }).then(function(x){ WAN[k] = x.s === 200 && x.j && !x.j.error ? x.j : { error: (x.j && x.j.error) || true }; waRedraw("waNext", k); },
+    function(){ WAN[k] = { error: true }; waRedraw("waNext", k); }); }
+SCREENS.waNext = function(o){ loadWa(); var k = o.id, head = header(waMoment(k)); waLoadNext(k); var p = WAN[k];
+  if (!WAD || p.busy) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (WAD.error || !WAD.cfg) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="waReload">Try again</button></div>' };
+  if (p.error) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="waNextReload" data-id="' + esc(k) + '">Try again</button></div>' };
+  if (!p.next) return { head: head, body: '<div class="empty">This send isn\'t coming up any more.</div>' };
+  var u = (WAD.upcoming || []).filter(function(x){ return x.moment === k; })[0] || {}, items = p.items || [], sk = p.skipped || [];
+  var labs = ((WAD && WAD.rules) || []).filter(function(r){ return r.next && r.next.moment === k; }).map(function(r){ return r.label; });
+  var what = [(u.ruleNames || p.mergedWith || []).join(", "), labs.filter(function(l, i){ return labs.indexOf(l) === i; }).join(", ")].filter(Boolean).join(" · ");
+  var ready = !(WAD.missing || []).length && !!WAD.via;
+  var body = (what ? '<p class="small" style="margin:0 4px 4px;color:var(--ink)">' + esc(what) + '</p>' : '')
+    + (u.svcLabels && u.svcLabels.length ? '<p class="small" style="margin:0 4px">' + esc(u.svcLabels.join(", ")) + '</p>' : '')
+    + (!WAD.cfg.on ? '<p class="small wa-warn" style="margin:6px 4px 0">Reminders are off. This goes out only if you send it now.</p>' : '')
+    + ((p.warnings || []).length ? '<div style="margin:6px 4px 0">' + p.warnings.map(function(w){ return '<p class="small wa-warn" style="margin:0 0 4px">' + esc(w) + '</p>'; }).join("") + '</div>' : '')
+    + '<div class="lbl">Getting one (' + items.length + ')</div>'
+    + (items.length ? '<div class="grp">' + items.map(function(i){ return '<div class="row tap" data-a="sheet" data-s="waMsg" data-id="' + esc("next:" + i.key) + '"><div class="m"><div class="t">' + esc(i.name) + '</div><div class="s">' + esc((i.serves || []).join(" · ")) + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div>'
+      : '<div class="grp"><div class="row"><div class="m"><div class="s">Nobody to send to yet.</div></div></div></div>')
+    + (sk.length ? '<div class="lbl">Not getting one (' + sk.length + ')</div><div class="grp">' + sk.map(waSkipRow).join("") + '</div>' : '')
+    + (!ready ? '<p class="small" style="margin:14px 4px 0">Not set up yet, so this can\'t be sent.</p>'
+      : items.length ? '<div class="btns"><button class="btn sec" data-a="sheet" data-s="waRunNow" data-id="' + esc(k) + '">Send these now</button></div>' : '');
+  return { head: head, body: body }; };
+/* someone who gets nothing: their page opens, if they are still on the roster */
+function waSkipRow(s){ var tap = everyone().indexOf(s.name) >= 0;
+  return '<div class="row' + (tap ? ' tap" data-a="push" data-s="person" data-id="' + esc(s.name) : '') + '"><div class="m"><div class="t">' + esc(s.name) + '</div><div class="s">' + esc(waWhy(s.why)) + '</div></div>' + (tap ? '<span class="chev">›</span>' : '') + '</div>'; }
+A.waNextReload = function(d){ delete WAN[d.id]; render.same = true; render(); };
+SHEETS.waRunNow = function(o){ var k = o.id; if (!WA_MOMENT.test(k || "")) return '';
+  var p = WAN[k], u = ((WAD && WAD.upcoming) || []).filter(function(x){ return x.moment === k; })[0], n = p && p.items ? p.items.length : u ? u.people || 0 : 0;
+  return '<h4>Send ' + esc(waMoment(k).replace(" · ", " ")) + ' reminders now?</h4><p class="s">Goes to ' + waPeople(n) + ' who haven\'t had it yet. Anyone already sent it is skipped.</p><div class="btns"><button class="btn" data-a="waRun" data-id="' + esc(k) + '">Send now</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+function waRunMoment(k){ return postJ("/api/wa/run", { moment: k }).then(function(x){ var j = x.j || {};
+    toast(j.ok && j.via === "bridge" ? "Queued " + j.total + " for the bridge. It sends one every 20 to 45 seconds." : j.ok ? "Sending: " + j.sent + " sent" + (j.failed ? ", " + j.failed + " failed" : "") + (j.unknown ? ", " + j.unknown + " not sure" : "") + (j.left ? ", " + j.left + " more in a minute" : "") + "." : "Not sent: " + (j.why || j.error || "error " + x.s));
+    delete WAN[k]; waRefresh(); waRedraw("waNext", k); }, function(){ toast("Couldn't reach Roster. Try again."); }); }
+A.waRun = function(d){ S.sheet = null; render.same = true; render(); waRunMoment(d.id); };
+
+/* ---- one past send: who got it (with its status), who didn't and why ---- */
+function waLoadPast(id){ if (WAP[id]) return; WAP[id] = { busy: true };
+  fetch("/api/wa/past?id=" + encodeURIComponent(id), { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: {} }; }); })
+    .then(function(x){ WAP[id] = x.s === 200 && x.j && x.j.run ? x.j : { error: (x.j && x.j.error) || true }; waRedraw("waPast", id); }, function(){ WAP[id] = { error: true }; waRedraw("waPast", id); }); }
+/* the send's own day is in the header, so a message sent that day shows only its time */
+function waSentAt(ms, r){ var k = waKeyOf(ms); return r.moment && k.slice(0, 10) === r.moment.slice(0, 10) ? fmtMins(+k.slice(11, 13) * 60 + +k.slice(14, 16)) : waWhen(ms); }
+function waOkSt(s){ return s === "sent" || s === "delivered" || s === "read"; }
+SCREENS.waPast = function(o){ var id = o.id; waLoadPast(id); var p = WAP[id];
+  if (p.busy) return { head: header("Past send"), body: '<div class="empty">Loading…</div>' };
+  if (p.error) return { head: header("Past send"), body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="waPastReload" data-id="' + esc(id) + '">Try again</button></div>' };
+  var r = p.run, msgs = p.messages || [], sk = p.skipped || [], f = WAPF[id] || "all";
+  var head = header((r.kind === "test" ? "Test · " : "") + waRunWhen(r));
+  /* sent, failed and not sure come from the send's summary (spec): the people's details are deleted after 60 days (3 weeks
+     for sends before this update), the summary is kept. Read and waiting are counted from the messages. */
+  var isBad = function(m){ return m.status === "failed" || m.status === "unknown" || m.status === "pending"; };
+  var nOk = r.sent || 0, nFail = r.failed || 0, nUnk = r.unknown || 0, nRead = msgs.filter(function(m){ return m.status === "read"; }).length,
+    nWait = msgs.filter(function(m){ return m.status === "waiting"; }).length, gone = !msgs.length && (nOk + nFail + nUnk) > 0;
+  var line = [waRunName(r), r.kind === "test" ? "" : WA_BY[r.by] || "", r.via === "bridge" ? "Baileys bridge" : r.via === "cloud" ? "Cloud API" : ""].filter(Boolean).join(" · ");
+  var body = '<p class="small" style="margin:0 4px;color:var(--ink)">' + esc(line) + '</p>'
+    + (waRunFor(r) ? '<p class="small" style="margin:0 4px">' + esc(waRunFor(r)) + '</p>' : '')
+    + (p.legacy && !gone ? '<p class="small" style="margin:6px 4px 0">Message text wasn\'t saved before this update. Status only.</p>' : '')
+    + '<div class="wa-chips"><span class="chip c-acc">' + nOk + ' sent</span>' + (nRead ? '<span class="chip c-ok">' + nRead + ' read</span>' : '')
+    + (nFail ? '<span class="chip c-late">' + nFail + ' failed</span>' : '') + (nUnk ? '<span class="chip c-warn">' + nUnk + ' not sure</span>' : '')
+    + (nWait ? '<span class="chip c-mut">' + nWait + ' waiting</span>' : '')
+    + (sk.length ? '<span class="chip c-mut">' + sk.length + ' not sent</span>' : '') + '</div>'
+    + (p.canRetry ? '<div class="btns" style="margin:0 0 10px"><button class="btn soft" data-a="sheet" data-s="waRetry" data-id="' + esc(id) + '">Send again to ' + p.canRetry + ' failed</button></div>' : '');
+  var picks = [["all", "All"]]; if (msgs.some(isBad)) picks.push(["bad", "Failed"]); if (sk.length) picks.push(["not", "Not sent"]);
+  if (picks.length > 1) body += '<div class="pick">' + picks.map(function(x){ return '<button data-a="waPastF" data-id="' + esc(id) + '" data-v="' + x[0] + '" aria-pressed="' + (f === x[0]) + '">' + x[1] + '</button>'; }).join("") + '</div>';
+  var shown = f === "not" ? [] : f === "bad" ? msgs.filter(isBad) : msgs;
+  if (f !== "not") body += '<div class="lbl">' + (f === "bad" ? 'Failed or not sure' : 'Sent') + ' (' + shown.length + ')</div>'
+    + (shown.length ? '<div class="grp">' + shown.map(function(m){ var bad = !waOkSt(m.status);
+        var why = m.status === "failed" ? (m.error || "Failed") + (m.code ? " (" + m.code + ")" : "") : m.status === "unknown" || m.status === "pending" ? (waErr(m.code, m.error) || "Roster stopped while sending")
+          : m.status === "waiting" ? "Waiting for the bridge" : (m.serves || []).join(", ") + (m.t && m.t.sent ? " · " + waSentAt(m.t.sent, r) : "");
+        return '<div class="row tap" data-a="sheet" data-s="waMsg" data-id="' + esc(m.key) + '"><div class="m"><div class="t">' + esc(m.name) + '</div><div class="s">' + esc([why, waMask(m.to)].filter(Boolean).join(" · ")) + '</div>' + (bad && (m.serves || []).length ? '<div class="s">' + esc(m.serves.join(", ")) + '</div>' : '') + '</div>' + waChip(m.status) + '<span class="chev">›</span></div>'; }).join("") + '</div>'
+      : '<div class="grp"><div class="row"><div class="m"><div class="s">' + (f === "bad" ? 'None failed.' : gone ? 'Details are kept for 60 days (3 weeks for sends before this update).' : 'Nobody was sent this.') + '</div></div></div></div>');
+  if (f !== "bad" && sk.length) body += '<div class="lbl">Not sent (' + sk.length + ')</div><div class="grp">' + sk.map(waSkipRow).join("") + '</div>';
+  return { head: head, body: body }; };
+A.waPastF = function(d){ WAPF[d.id] = d.v; render.same = true; render(); };
+A.waPastReload = function(d){ delete WAP[d.id]; render.same = true; render(); };
+SHEETS.waRetry = function(o){ var p = WAP[o.id]; if (!p || !p.canRetry) return '';
+  return '<h4>Send again to ' + waPeople(p.canRetry) + '?</h4><p class="s">Only people whose message failed and whose arrive time hasn\'t passed. The failed try stays on record.</p><div class="btns"><button class="btn" data-a="waRetryGo" data-id="' + esc(o.id) + '">Send again</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.waRetryGo = function(d){ var id = d.id; S.sheet = null; render.same = true; render();
+  postJ("/api/wa/retry", { run: id }).then(function(x){ var j = x.j || {};
+    toast(j.ok ? "Sending again: " + (j.sent || 0) + " sent" + (j.failed ? ", " + j.failed + " failed" : "") + (j.unknown ? ", " + j.unknown + " not sure" : "") + (j.left ? ", " + j.left + " more in a minute" : "") + "." : "Not sent: " + (j.error || "error " + x.s));
+    delete WAP[id]; waRefresh(); waRedraw("waPast", id); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+
+/* ---- one message: the exact text that went out, its values, and when it was sent, delivered and read ---- */
+/* each opening reads the message again: a send again or a read receipt since the last look would not show otherwise */
+var baseSheet30 = A.sheet;
+A.sheet = function(d, el){ if (d && d.s === "waMsg") delete WAM[d.id]; return baseSheet30(d, el); };
+function waLoadMsg(k){ if (WAM[k]) return; WAM[k] = { busy: true };
+  fetch("/api/wa/msg?key=" + encodeURIComponent(k), { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: {} }; }); })
+    .then(function(x){ WAM[k] = x.s === 200 && x.j ? x.j : { error: true }; waRedraw("waMsg", k, true); }, function(){ WAM[k] = { error: true }; waRedraw("waMsg", k, true); }); }
+/* a message not sent yet, from a coming send's list */
+function waNextItem(k){ var it = null; Object.keys(WAN).forEach(function(m){ ((WAN[m] && WAN[m].items) || []).forEach(function(i){ if (i.key === k) it = i; }); }); return it; }
+function waTimeRow(t, v){ return '<div class="row"><div class="m"><div class="t">' + esc(t) + '</div></div><span class="wa-r">' + esc(v) + '</span></div>'; }
+/* a reason under its label: Meta's reasons are long, and on one line beside the label they were cut off on a phone */
+function waNoteRow(t, v){ return '<div class="row"><div class="m"><div class="t">' + esc(t) + '</div><div class="s">' + esc(v) + '</div></div></div>'; }
+SHEETS.waMsg = function(o){ var id = String(o.id || ""), btns = '<div class="btns two"><button class="btn sec" data-a="waCopy" data-id="' + esc(id) + '">Copy text</button><button class="btn sec" data-a="closeSheet">Close</button></div>';
+  if (id.indexOf("next:") === 0) { var it = waNextItem(id.slice(5)); if (!it) return '';
+    return '<h4>Message to ' + esc(it.name) + '</h4><p class="s"><span class="chip c-mut">Not sent yet</span>' + (it.tpl ? ' · ' + esc(it.tpl) : '') + '</p>' + waBubble(it.text)
+      + ((it.params || []).length ? '<div class="lbl sm">Values to send</div><div class="wa-vals">' + esc(waVals(it.params)) + '</div>' : '') + btns; }
+  waLoadMsg(id); var x = WAM[id];
+  if (x.busy) return '<h4>Message</h4><div class="empty">Loading…</div>';
+  if (x.error || (!x.entry && !x.msg)) return '<h4>Message</h4><div class="empty">Couldn\'t load this message.</div><div class="btns"><button class="btn sec" data-a="closeSheet">Close</button></div>';
+  var e = x.entry || {}, m = x.msg || null, test = id.indexOf("test:") === 0, nm = test ? "Test message" : "Message to " + (e.name || ""), t = Object.assign({}, e.t || {}, (m && m.t) || {});
+  /* the server's status (the log's, else from the record as Past sends works it out), so the two never disagree */
+  var st = x.status || e.status || "";
+  var sub = [waFull(e.to || (m && m.to)), m && m.tpl].filter(Boolean).map(esc), out = '<h4>' + esc(nm) + '</h4><p class="s">' + sub.join(" · ") + (st ? (sub.length ? ' · ' : '') + waChip(st) : '') + '</p>';
+  out += m && m.text ? waBubble(m.text, m.via === "bridge" || !m.button ? false : m.button) : '<div class="card small" style="background:var(--track)">The text of messages sent before this update wasn\'t saved.</div>';
+  var rows = [];
+  /* the log's time is when Roster last tried: it is a sent time only for a message that went */
+  if (t.sent || (e.at && waOkSt(st))) rows.push(waTimeRow("Sent", waWhen(t.sent || e.at)));
+  if (t.delivered) rows.push(waTimeRow("Delivered", waWhen(t.delivered)));
+  if (t.read) rows.push(waTimeRow("Read", waWhen(t.read)));
+  if (st === "failed") rows.push(waNoteRow("Failed", ((e.error || (m && m.error) || "") + ((e.code || (m && m.code)) ? " (" + (e.code || m.code) + ")" : "")).trim() || "Failed"));
+  if (st === "waiting") rows.push(waNoteRow("Waiting", "The bridge hasn't sent it yet."));
+  /* "Not sure": Roster stopped mid-send, or lost the line to WhatsApp before it answered. It is never sent again on its own. */
+  if (st === "unknown" || st === "pending") { var ue = waErr(e.code || (m && m.code), e.error || (m && m.error) || "");
+    rows.push('<div class="row"><div class="m"><div class="t">Not sure</div><div class="s">' + esc((ue ? waWhy(ue) + ". " : "Roster stopped while sending. ") + "They may or may not have it.") + '</div></div></div>'); }
+  if (rows.length) out += '<div class="grp mt wa-times">' + rows.join("") + '</div>';
+  var tries = (m && m.attempts) || [];
+  if (tries.length > 1) out += '<div class="lbl sm">Tries</div><div class="grp wa-times">' + tries.map(function(a){ if (a.ok) return waTimeRow(waWhen(a.at), "Sent");
+    var ns = a.code === "network" || a.code === "unknown"; return waNoteRow(waWhen(a.at), (ns ? "Not sure" : "Failed") + ": " + (waErr(a.code, a.error) || (ns ? "Roster stopped while sending" : "no reason given")) + (a.code && !ns ? " (" + a.code + ")" : "")); }).join("") + '</div>';
+  if (m && m.via === "bridge") out += '<p class="small" style="margin:8px 4px 0">Sent through the Baileys bridge as plain text.</p>';
+  else if (m && (m.params || []).length) out += '<div class="lbl sm">Values sent</div><div class="wa-vals">' + esc(waVals(m.params)) + '</div>'
+    + '<p class="small" style="margin:8px 4px 0">Wording from the approved template, filled in with these values.' + (e.id || m.id ? ' Message id ' + esc(String(e.id || m.id).slice(0, 18)) + '…' : '') + '</p>';
+  return out + (m && m.text ? btns : '<div class="btns"><button class="btn sec" data-a="closeSheet">Close</button></div>'); };
+A.waCopy = function(d){ var id = String(d.id || ""), it = id.indexOf("next:") === 0 ? waNextItem(id.slice(5)) : null, m = it ? it : WAM[id] && WAM[id].msg, txt = m && m.text;
+  if (!txt) { toast("Nothing to copy."); return; }
+  var done = function(){ toast("Copied."); };
+  var fall = function(){ var ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy. Press and hold the text to copy it."); } ta.remove(); };
+  try { navigator.clipboard.writeText(txt).then(done, fall); } catch (e) { fall(); } };
+
+/* More: the row says what the screen is for now */
+var baseAdminMore30 = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMore30(o); if (!r || !r.body) return r;
+  r.body = r.body.replace(row("WhatsApp reminders", "Wednesday and Saturday messages to who serves", "push", "waAdmin"), row("WhatsApp reminders", "Who gets which reminder, and when", "push", "waAdmin")); return r; };
+
+/* a test is now a row under Past sends, so the list is fetched again after one goes */
+A.waTest = function(){ var to = ((document.getElementById("waTestTo") || {}).value || "").trim(); if (!to) { toast("Type your WhatsApp number."); return; }
+  postJ("/api/wa/test", { to: to }).then(function(x){ if (x.s === 200 && x.j && x.j.queued) { toast("Queued. The bridge sends it within a minute."); waRefresh(); return; }
+    toast(x.s === 200 ? "Sent. Check WhatsApp on that phone." : "Didn't send: " + ((x.j && (x.j.error || x.j.code)) || "error " + x.s)); /* a failed Cloud API test (502) is a row too: it says why */
+    if (x.s === 200 || x.s === 502) waRefresh(); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+/* Notifications: the reminder times are set by admins now, so the switch no longer names Wednesday and Saturday */
+var baseNotifSet30 = SCREENS.notifSettings;
+SCREENS.notifSettings = function(o){ var r = baseNotifSet30(o); if (r && r.body) r.body = r.body.replace("Wednesday morning and Saturday night, before you serve", "A message before you serve"); return r; };
+
 Promise.all([load(), loadMe()]).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });
