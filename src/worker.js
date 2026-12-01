@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./sevenshifts.js";
 import { handleSignOut, handleHandoff } from "./hub.js";
-import { handleRename } from "./rename.js";
+import { handleRename, handleSheet, sheetOp as runSheetOp, SHEET_CRON } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
 import { waContinue, handleWaHook, handleWaAdmin, waHookApply, waCfgPatch, waLoadCfg, waRulePut, waTickRun, waRunMoment, waRetry, waTestSend, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
@@ -59,6 +59,9 @@ export class RosterStore extends DurableObject {
   async waDone(b) { return waDone(this, b); }
   async waSeen(b) { return waSeen(this, b); }
   async waQueueTest(to, text) { return waQueueTest(this, to, text); }
+  /** The Google Sheet sync (src/sheets.js): every action runs here, so a sync's change to the roster is one step against
+      PUT /api/state, and each call has its own budget of outgoing requests. */
+  async sheetOp(op, args) { return runSheetOp(this, this.env, op, args); }
 }
 
 /**
@@ -411,8 +414,13 @@ export async function handleCal(request, store) {
 export default {
   /** Cloudflare's timer, every 15 minutes (wrangler.jsonc "triggers"): the WhatsApp reminders' heartbeat sends whatever is
       due at the times set under More > WhatsApp reminders. Any cron string is a heartbeat, so an old one still firing
-      during a deploy is only an extra check (sends are never repeated). */
+      during a deploy is only an extra check (sends are never repeated). The one exception is the Google Sheet sync's own
+      "*\/5" cron: it only syncs the sheet (a separate call, so each has its own budget of outgoing requests). */
   async scheduled(controller, env, ctx) {
+    if (controller.cron === SHEET_CRON) {
+      ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).sheetOp("cron", {}).then((r) => { if (r && !r.ok && r.skipped !== "off") console.log("Sheet sync: " + (r.error || r.skipped)); }, (e) => console.log("Sheet sync: " + e.message)));
+      return;
+    }
     ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).waTick(Date.now()).then((r) => { if (r && r.skippedRun) console.log("WhatsApp reminders not sent: " + r.skippedRun); }));
   },
   async fetch(request, env) {
@@ -439,6 +447,7 @@ export default {
     if (url.pathname === "/api/access") { const st = store(); return handleAccess(request, st, (await whoIs(request, st, env)).lead); }
     if (url.pathname === "/api/hublinks") { const st = store(); return handleAccess(new Request(request.url, { method: request.method, body: request.method === "POST" ? await request.text() : undefined }), st, (await whoIs(request, st, env)).lead); }
     if (url.pathname === "/api/admins") { const st = store(); return handleAdmins(request, st, await whoIs(request, st, env)); }
+    if (url.pathname === "/api/sheet" || url.pathname.startsWith("/api/sheet/")) return handleSheet(request, env, store(), url);
     const routes = { "/api/state": handleState, "/api/contacts": handleContacts, "/api/emergency": handleEmergency, "/api/cal": handleCal };
     if (url.pathname === "/api/rename") return handleRename(request, store(), env);
     if (url.pathname === "/api/profile") return handleProfile(request, store(), env);

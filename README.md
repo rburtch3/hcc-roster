@@ -6,6 +6,10 @@ The HCC volunteer roster app. `public/index.html` is the whole app; `src/worker.
 
 `/7shifts.html` copies a week into 7shifts as unpublished (draft) shifts through the 7shifts API; nothing is published or sent. The shifts come from `public/sheet-shifts.json`, made from the Roster Sheet with `tools/sheet_to_7shifts.py`. The Worker needs the Cloudflare secret `SEVENSHIFTS_TOKEN`; company and location ids are in `wrangler.jsonc`.
 
+## Google Sheet sync
+
+Roster syncs with the church's own Google Sheet ("HCC Roster"), in its existing layout: the Sun AM, Sun PM and Wed PM tabs (one row per team position, one column per date) and the Cleanup tab. It starts in "Compare only" (lists the differences, writes nothing); "Two-way" then brings sheet edits in as drafts every 5 minutes and writes Roster's changes into the sheet, with Roster winning a true conflict. Admins set it up under More > Google Sheet. Code: `src/sheets.js`; it needs the Cloudflare secret `GOOGLE_SA_KEY` (a Google service account's JSON key). Setup steps: `docs/sheet-setup.md`.
+
 ## Sign in with HCC Hub
 
 HCC Hub (`https://hub.hyderabadchristiancenter.com`, Firebase project `HUB_PROJECT_ID`) signs people

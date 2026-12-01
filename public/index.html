@@ -3972,6 +3972,324 @@ render = function(){
       try { if (focus.a != null) f.setSelectionRange(focus.a, focus.b); } catch (e) {} } }
   KEEP.sig = viewSig(); KEEP.snap = loaded ? snapshot() : ""; };
 
+/* ---------- A spot's name, status and draft mark merge as one (Dec 1) ----------
+   Two saves at once (two phones, or a phone and the Google Sheet sync) were merged field by field. A phone clearing a
+   spot while the sheet put Navya in it gave person "Navya" with status "open", which reminders skip; a publish racing a
+   sheet edit gave a new name with no draft mark, so it was never told. Now a spot's person, status and dirty come
+   whole from one side: the side that changed them, or the server's copy when both did (with the usual toast). Every
+   other field of the spot, and everything else, merges as before. */
+var baseMerge3G = merge3, SLOT_UNIT = ["person", "status", "dirty"];
+function isSlotObj(x){ return !!x && typeof x === "object" && !Array.isArray(x) && typeof x.sid === "string" && typeof x.role === "string" && "status" in x; }
+/* a missing dirty and dirty: false mean the same */
+function slotUnit(x){ return J([x.person == null ? null : x.person, x.status == null ? null : x.status, !!x.dirty]); }
+merge3 = function(b, m, t){
+  if (!isSlotObj(b) || !isSlotObj(m) || !isSlotObj(t)) return baseMerge3G(b, m, t);
+  var ub = slotUnit(b), um = slotUnit(m), ut = slotUnit(t), src;
+  if (um === ub || um === ut) src = t; else if (ut === ub) src = m; else { clashes++; src = t; }
+  var rest = function(x){ var o = {}; for (var k in x) if (SLOT_UNIT.indexOf(k) < 0) o[k] = x[k]; return o; };
+  var r = baseMerge3G(rest(b), rest(m), rest(t)), o = {};
+  /* keep the server copy's key order, so an unchanged spot saves as the same text */
+  Object.keys(t).concat(Object.keys(m), Object.keys(r)).forEach(function(k){ if (k in o) return;
+    if (SLOT_UNIT.indexOf(k) >= 0) { if (k in src) o[k] = src[k]; } else if (k in r) o[k] = r[k]; });
+  SLOT_UNIT.forEach(function(k){ if (!(k in o) && k in src) o[k] = src[k]; });
+  return o; };
+
+/* ---------- Google Sheet (Dec 1) ----------
+   Owner: "use my google sheet". Roster keeps the owner's own sheet "HCC Roster" in step with the roster, in its own layout
+   (src/sheets.js does the work, inside Roster's server). It starts in "Compare only": it reads the sheet, writes nothing,
+   and lists where the sheet and Roster disagree, so an admin settles each one. "Two-way" then brings sheet edits in as
+   drafts every 5 minutes and writes Roster's changes into the sheet. Admins run it from More > Google Sheet; team
+   leaders get a link to open the sheet. This only reads and saves through /api/sheet*. */
+ADMIN_ONLY.sheetAdmin = 1; ADMIN_ONLY.sheetDiffs = 1; ADMIN_ONLY.sheetLook = 1; ADMIN_ONLY.sheetHist = 1; ADMIN_ONLY.sheetLock = 1;
+var GSD = null, gsBusy = false, GS_WORK = "", GS_LINK = null, gsLinkBusy = false, gsSoon = null;
+var gsCss = document.createElement("style");
+gsCss.textContent = '.gs-two{display:flex;gap:8px;margin-top:10px}.gs-two .btn{flex:1}'
+  + '.gs-vs{font:400 15px/20px var(--font);color:var(--ink);margin-top:2px}.gs-vs b{font-weight:600}'
+  + '.gs-warn{color:var(--warn)}.small.gs-warn,.s.gs-warn{color:var(--warn)}.gs-late,.small.gs-late,.s.gs-late{color:var(--late)}.row .s.gs-warn{color:var(--warn)}.row .s.gs-late{color:var(--late)}'
+  + '.btn[disabled]{opacity:.4;cursor:default}'
+  + '.gs-cell{font:12px/16px ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}'
+  + '.gs-mail{font:13px/18px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:var(--ink)}'
+  + 'a.row,a.row:visited{color:inherit;text-decoration:none}a.btn{text-decoration:none}'
+  + '.gs-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}.gs-card+.gs-card{margin-top:10px}';
+document.head.appendChild(gsCss);
+function loadGs(force){ if ((GSD && !force) || gsBusy || !isAdmin()) return; gsBusy = true;
+  fetch("/api/sheet", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: null }; }); })
+    .then(function(x){ GSD = x.s === 200 && x.j ? x.j : { error: (x.j && x.j.error) || true }; gsBusy = false; render.same = true; render(); },
+      function(){ GSD = { error: true }; gsBusy = false; render.same = true; render(); }); }
+/* refresh in the background: what is on screen stays until the new copy arrives */
+function gsRefresh(){ gsBusy = false; loadGs(true); }
+function gsOk(){ return GSD && !GSD.error; }
+function gsSheet(){ return gsOk() ? GSD.sheet : null; }
+/* "" in a cell is an empty cell: say so, not a blank */
+function gsVal(v){ return v ? '<b>' + esc(v) + '</b>' : 'empty'; }
+function gsWhen(at){ return at ? waClockText(at) : ""; }
+function gsPlace(x){ return [x.date ? dShort(x.date) : "", x.svcName || x.svc || x.tab].filter(Boolean).join(" · "); }
+function gsSpot(x){ return [x.team, x.label || x.role].filter(Boolean).join(" · "); }
+function gsN(n, one, many){ return n + " " + (n === 1 ? one : many || one + "s"); }
+/* one line for what a sync did, in the owner's words */
+function gsSum(r){ var p = [];
+  if (r.imported) p.push(r.imported + " from the sheet"); if (r.wrote) p.push(r.wrote + " to the sheet");
+  if (r.conflicts) p.push(gsN(r.conflicts, "clash", "clashes")); if (r.refused) p.push(r.refused + " not brought in");
+  if (r.held) p.push(r.held + " held back"); if (r.diffs) p.push(gsN(r.diffs, "difference"));
+  return p.length ? p.join(", ") : r.mode === "compare" ? "No differences" : "No changes"; }
+function gsErrText(x, fb){ return (x && x.j && x.j.error) || fb || "Couldn't do that. Try again."; }
+/* every answer that changed something: the toast, then a fresh copy of the screen */
+function gsPost(url, body, method, done){ if (GS_WORK) { toast("One moment, still working."); return; }
+  GS_WORK = url; render.same = true; render();
+  /* poll: drafts brought in (or put back) show in the Schedule now, not at the next 30 s look */
+  return postJ(url, body, method).then(function(x){ GS_WORK = ""; done(x); gsRefresh(); poll(); },
+    function(){ GS_WORK = ""; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); }
+function gsBtn(a, label, cls, extra){ return '<button class="btn ' + (cls || "") + '" data-a="' + a + '"' + (extra || "") + (GS_WORK ? ' disabled' : '') + '>' + esc(label) + '</button>'; }
+function gsLoading(title){ var head = header(title);
+  if (!GSD) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (GSD.error) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="gsReload">Try again</button></div>' };
+  return null; }
+A.gsReload = function(){ GSD = null; loadGs(true); render(); };
+
+/* ---- the main screen ---- */
+SCREENS.sheetAdmin = function(){ loadGs(); var wait = gsLoading("Google Sheet"); if (wait) return wait;
+  var d = GSD, sh = d.sheet, body = "";
+  if (!d.ready) body += '<div class="card" style="margin-bottom:12px"><div class="t">Not set up yet</div><p class="small" style="margin:4px 0 0">Add the Cloudflare secret '
+    + esc((d.missing && d.missing.length ? d.missing : ["GOOGLE_SA_KEY"]).join(", ")) + ' in <a href="https://dash.cloudflare.com/?to=/:account/workers/services/view/hcc-roster/production/settings" target="_blank" rel="noopener">Roster\'s Cloudflare settings ↗</a>. The steps are in docs/sheet-setup.md.</p></div>';
+  if (d.keyError) body += '<div class="warnbox" style="margin-bottom:12px">' + esc(d.keyError) + ' <a href="https://dash.cloudflare.com/?to=/:account/workers/services/view/hcc-roster/production/settings" target="_blank" rel="noopener">Cloudflare settings ↗</a></div>';
+  if (d.saEmail) body += '<div class="lbl" style="margin-top:0">Roster\'s Google address</div><div class="grp"><div class="row"><div class="m"><div class="gs-mail">' + esc(d.saEmail) + '</div></div><button class="btn sm soft" data-a="gsCopy">Copy</button></div></div>'
+    + '<p class="small" style="margin:6px 4px 0">Share your sheet with this address as Editor. Untick "Notify people".</p>';
+  if (!sh) return { head: header("Google Sheet"), body: body + gsConnectBlock(d) };
+  return { head: header("Google Sheet"), body: body + gsSheetBlock(d) }; };
+
+function gsConnectBlock(d){
+  return '<div class="lbl">Connect your sheet</div>'
+    + '<input class="field" id="gsUrl" type="url" inputmode="url" autocomplete="off" placeholder="Paste the sheet\'s link">'
+    + '<div class="btns">' + gsBtn("gsConnect", GS_WORK === "/api/sheet/connect" ? "Connecting…" : "Connect", "", d.ready ? "" : " disabled") + '</div>'
+    + '<p class="small" style="margin:8px 4px 0">Roster reads the sheet and lists where it and Roster disagree. It writes nothing to the sheet and changes nothing in Roster until you choose.</p>'
+    + '<p class="small" style="margin:6px 4px 0">Anyone who can edit the sheet sees every team\'s names (names only, as in the app).</p>'; }
+
+function gsSheetBlock(d){ var sh = d.sheet, L = sh.last, two = sh.mode === "twoway", diffs = d.diffs || [], iss = d.issues || [], unm = d.unmatched || [];
+  /* status line: paused, failed, running or fine */
+  var st = sh.paused ? '<span class="gs-late">' + esc(sh.paused) + '</span>' : sh.busy ? 'Syncing now…' : !L ? 'Not synced yet' : !L.ok ? '<span class="gs-late">Last sync ' + esc(gsWhen(L.at)) + ' failed' + (L.error ? ': ' + esc(L.error) : '') + '</span>'
+    : 'Last sync ' + esc(gsWhen(L.at)) + ' · ' + esc(gsSum(L));
+  var tabs = sh.tabs || [], body = '<div class="lbl">Connected sheet</div><div class="grp"><div class="row"><div class="m"><div class="t">' + esc(sh.title || "Google Sheet") + '</div>'
+    + '<div class="s">' + (two ? 'Two-way' : 'Compare only') + (two ? ' · every 5 minutes' : '') + '</div><div class="s">' + st + '</div></div>'
+    /* one failed run is tried again in 5 minutes: only a pause is "Stopped" */
+    + (sh.paused ? '<span class="chip c-late">Stopped</span>' : L && !L.ok ? '<span class="chip c-warn">Last sync failed</span>' : two ? '<span class="chip c-ok">Two-way</span>' : '<span class="chip c-acc">Compare</span>') + '</div></div>';
+  body += '<p class="small" style="margin:6px 4px 0">Found: ' + esc(tabs.map(function(t){ return t.name; }).join(", ") || "none") + '.'
+    + ((sh.notSynced || []).length ? ' Not synced: ' + esc(sh.notSynced.join(", ")) + '.' : '') + '</p>';
+  body += '<div class="gs-two"><a class="btn sec" href="' + esc(sh.url) + '" target="_blank" rel="noopener">Open in Google Sheets ↗</a></div>'
+    + (sh.paused ? '<div class="btns">' + gsBtn("gsResume", "Start syncing again", "soft") + '</div>' : '')
+    /* a paused sheet is skipped, so Sync now would do nothing: Start syncing again is the one button */
+    + (sh.paused ? '' : '<div class="btns">' + gsBtn("gsSync", GS_WORK === "/api/sheet/sync" || sh.busy ? "Syncing…" : two ? "Sync now" : "Compare now", "", sh.busy ? " disabled" : "") + '</div>');
+  /* a sync running on the server: look again shortly, so the screen shows how it went */
+  if (sh.busy && !gsSoon) gsSoon = setTimeout(function(){ gsSoon = null; var t = waTop(); if (t && /^sheet/.test(t.s)) gsRefresh(); }, 5000);
+  /* the mode switch */
+  body += '<div class="lbl">How</div><div class="pick"><button data-a="gsMode" data-v="compare" aria-pressed="' + !two + '">Compare only</button><button data-a="gsMode" data-v="twoway" aria-pressed="' + two + '">Two-way</button></div>'
+    + '<p class="small" style="margin:6px 4px 0">' + (two ? 'Sheet edits come into Roster as drafts every 5 minutes. Roster\'s changes go into the sheet. If both changed a spot, Roster\'s change is kept. A new spot where the sheet and Roster have different names waits under Differences.'
+      : 'Roster reads the sheet and writes nothing. Settle each difference below, then turn on two-way.') + '</p>';
+  /* a big change waits for a yes */
+  if (d.held) body += '<div class="warnbox mt" style="display:block"><div>' + esc(d.held.text || ("Big change from the sheet (" + d.held.n + " cells). Check it.")) + '</div>'
+    + '<div class="gs-two">' + gsBtn("push", "Check it", "sm sec", ' data-s="sheetLook"') + '</div></div>';
+  /* the lists, each on its own screen */
+  var nLook = iss.length + unm.length + (d.held ? 1 : 0), noDiff = gsNoDiff(sh);
+  body += '<div class="lbl">To check</div><div class="grp">'
+    + gsRow("Differences", diffs.length ? gsN(diffs.length, "spot") + ' where the sheet and Roster disagree' : noDiff, "sheetDiffs", diffs.length)
+    + gsRow("Needs a look", nLook ? [iss.length ? gsN(iss.length, "spot") : "", unm.length ? gsN(unm.length, "row or date", "rows or dates") + " not matched" : "", d.held ? "a big change held" : ""].filter(Boolean).join(", ") : "Nothing", "sheetLook", iss.length + (d.held ? 1 : 0))
+    + gsRow("History", (d.runs || []).length ? "Last " + gsN(d.runs.length, "sync") + ", with undo" : "No syncs yet", "sheetHist", 0)
+    + gsRow("Who can edit", sh.lock ? "Only each team's leaders edit their team's rows" : "Anyone the sheet is shared with", "sheetLock", 0) + '</div>';
+  /* drafts from the sheet wait for Publish */
+  var dr = d.drafts || [];
+  if (dr.length) body += '<div class="lbl">Waiting to publish</div><div class="grp">' + dr.map(function(x){
+      return '<div class="row tap" data-a="openSvc" data-id="' + esc(x.sid) + '"><div class="m"><div class="t">' + esc(gsPlace(x)) + '</div><div class="s">' + esc(gsN(x.n, "change") + " from the sheet") + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div>'
+    /* a draft already holds the new name (as any draft made in the app does): say what that means for volunteers */
+    + '<p class="small" style="margin:6px 4px 0">Nobody is told until someone taps Publish. Until then, a person taken off a spot gets no WhatsApp reminder for it and it leaves their calendar, and an emptied spot shows as open to volunteers.</p>';
+  body += '<div class="btns" style="margin-top:28px"><button class="btn danger" data-a="sheet" data-s="gsDisc">Disconnect the sheet</button></div>';
+  return body; }
+/* "agree" only after a sync in this mode worked: a failed first compare (or a mode just switched) knows nothing yet */
+function gsNoDiff(sh){ var L = sh.last;
+  return !L ? 'Not compared yet.' : !L.ok ? 'Not known: the last sync failed.' : L.mode !== sh.mode ? 'Not compared yet.' : sh.mode === "twoway" ? 'None. Two-way keeps them the same.' : 'None. The sheet and Roster agree.'; }
+function gsRow(t, s, screen, n){ return '<div class="row tap" data-a="push" data-s="' + screen + '"><div class="m"><div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></div>'
+  + (n ? '<span class="chip c-warn">' + n + '</span>' : '') + '<span class="chev">›</span></div>'; }
+
+A.gsCopy = function(){ var txt = gsOk() ? GSD.saEmail : ""; if (!txt) return; var done = function(){ toast("Address copied. Share the sheet with it as Editor."); };
+  var fall = function(){ var ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy. Press and hold the address to copy it."); } ta.remove(); };
+  try { navigator.clipboard.writeText(txt).then(done, fall); } catch (e) { fall(); } };
+A.gsConnect = function(){ var el = document.getElementById("gsUrl"), url = ((el && el.value) || "").trim();
+  if (!/\/spreadsheets\/d\/[A-Za-z0-9_-]{20,}/.test(url)) { toast("Paste the sheet's link. It starts with https://docs.google.com/spreadsheets/d/"); return; }
+  gsPost("/api/sheet/connect", { url: url }, "POST", function(x){ var j = x.j || {};
+    if (x.s === 200 && j.ok) toast("Connected to " + (j.title || "the sheet") + ". " + (j.error ? "The first compare failed: " + j.error + " Tap Compare now." : (j.diffs ? gsN(j.diffs, "difference") + " to settle." : "No differences.") + " Nothing written yet."));
+    else toast(gsErrText(x, "Couldn't connect. Try again.")); }); };
+function gsSyncDone(x){ var j = x.j || {};
+  if (x.s === 200 && j.ok) toast("Synced. " + gsSum(j) + ".");
+  else toast(gsErrText(x, "Couldn't sync. Try again.")); }
+A.gsSync = function(){ gsPost("/api/sheet/sync", {}, "POST", gsSyncDone); };
+A.gsResume = function(){ gsPost("/api/sheet", { resume: true }, "PUT", function(x){ toast(x.s === 200 && x.j && x.j.ok ? "Syncing again." : gsErrText(x)); }); };
+A.gsMode = function(d){ var sh = gsSheet(); if (!sh || sh.mode === d.v) return;
+  /* the count comes fresh from the screen's copy, not from an earlier refusal */
+  if (d.v === "twoway") { GS_LEFT = null; S.sheet = { s: "gsTwoway" }; render.same = true; render(); return; }
+  gsPost("/api/sheet", { mode: "compare" }, "PUT", function(x){ toast(x.s === 200 && x.j && x.j.ok ? "Compare only. Roster writes nothing to the sheet now." : gsErrText(x)); }); };
+/* two-way: a yes first; with differences left, the yes says Roster's value goes over them */
+var GS_LEFT = null;
+/* how many of these differences put an empty cell over a name in the sheet */
+function gsEmpties(list){ return list.filter(function(x){ return !x.app && x.sheet; }).length; }
+function gsEmptyLine(k){ return k ? '<p class="s gs-late">' + esc((k === 1 ? "1 of them empties a name" : k + " of them empty a name") + " in the sheet, where Roster's spot is open.") + '</p>' : ''; }
+SHEETS.gsTwoway = function(){ var n = GS_LEFT != null ? GS_LEFT : gsOk() ? (GSD.diffs || []).length : 0, k = GS_LEFT != null || !gsOk() ? 0 : gsEmpties(GSD.diffs || []);
+  return '<h4>Turn on two-way?</h4><p class="s">Edits in the sheet come into Roster as drafts every 5 minutes. Nobody is told until someone taps Publish. Roster\'s changes are written into the sheet.</p>'
+    + '<p class="s">Before Roster first writes to a tab, it saves a hidden copy of that tab in the sheet.</p>'
+    + (n ? '<p class="s gs-warn">' + esc(gsN(n, "difference") + (n === 1 ? " isn't" : " aren't") + " settled. Roster's name goes into the sheet for " + (n === 1 ? "it" : "each") + ".") + '</p>' + gsEmptyLine(k)
+      + '<div class="btns"><button class="btn' + (k ? ' danger' : '') + '" data-a="gsTwowayGo" data-v="1">Roster wins, turn on</button><button class="btn sec" data-a="gsTwowayLook">Settle them first</button></div>'
+      : '<div class="btns"><button class="btn" data-a="gsTwowayGo">Turn on two-way</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'); };
+A.gsTwowayLook = function(){ GS_LEFT = null; S.sheet = null; push("sheetDiffs"); };
+A.gsTwowayGo = function(d){ var body = { mode: "twoway", confirm: true }; if (d.v) body.rosterWinsRest = true;
+  S.sheet = null; render.same = true; render();
+  gsPost("/api/sheet", body, "PUT", function(x){ var j = x.j || {};
+    if (x.s === 200 && j.ok) { GS_LEFT = null; toast("Two-way is on." + (j.wrote ? " Roster wrote " + gsN(j.wrote, "name") + " into the sheet." : "")); return; }
+    /* differences arrived since the screen was drawn: ask again with the real count */
+    if (x.s === 409 && j.diffs) { GS_LEFT = j.diffs; S.sheet = { s: "gsTwoway" }; render.same = true; render(); return; }
+    toast(gsErrText(x)); }); };
+SHEETS.gsDisc = function(){ var sh = gsSheet(); if (!sh) return '';
+  return '<h4>Disconnect ' + esc(sh.title || "the sheet") + '?</h4><p class="s">Roster stops reading and writing it. The sheet stays in Google Drive as it is. To stop Roster for good, also remove Roster\'s address from Share in the sheet.</p>'
+    + '<div class="btns"><button class="btn danger" data-a="gsDiscGo">Disconnect</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.gsDiscGo = function(){ S.sheet = null; render.same = true; render();
+  gsPost("/api/sheet/disconnect", {}, "POST", function(x){ toast(x.s === 200 && x.j && x.j.ok ? "Disconnected. The sheet is left as it is." : gsErrText(x)); }); };
+
+/* ---- differences (compare only): one spot each, sheet or Roster ---- */
+function gsByDate(list){ var by = {}, order = [];
+  list.forEach(function(x){ var k = (x.date || "") + "|" + (x.svcName || x.svc || x.tab); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(x); });
+  order.sort(); return order.map(function(k){ return { head: gsPlace(by[k][0]), items: by[k] }; }); }
+SCREENS.sheetDiffs = function(){ loadGs(); var wait = gsLoading("Differences"); if (wait) return wait;
+  var list = GSD.diffs || [], sh = GSD.sheet, body = "";
+  if (!sh) return { head: header("Differences"), body: '<div class="empty">No sheet is connected.</div>' };
+  if (!list.length) return { head: header("Differences"), body: '<div class="empty">' + (!/^None/.test(gsNoDiff(sh)) ? gsNoDiff(sh) : sh.mode === "twoway" ? 'None. In two-way, clashes show under Needs a look.' : 'None. The sheet and Roster agree on every date from today on.') + '</div>' };
+  var nSheet = list.filter(function(x){ return x.canUseSheet; }).length;
+  var body = '<p class="small" style="margin:0 4px 10px">Use sheet: the sheet\'s name comes into Roster as a draft. Nobody is told until Publish. Use Roster: Roster\'s name is written into that cell of the sheet.</p>'
+    + '<div class="gs-two" style="margin-bottom:6px"><button class="btn sm sec" data-a="sheet" data-s="gsAll" data-id="roster"' + (GS_WORK ? ' disabled' : '') + '>Use Roster for all</button>'
+    + '<button class="btn sm sec" data-a="sheet" data-s="gsAll" data-id="sheet"' + (GS_WORK || !nSheet ? ' disabled' : '') + '>Use sheet for all</button></div>';
+  gsByDate(list).forEach(function(g){ body += '<div class="lbl">' + esc(g.head) + '</div>' + g.items.map(gsDiffCard).join(""); });
+  return { head: header("Differences (" + list.length + ")"), body: body }; };
+function gsDiffCard(x){ var k = esc(x.key);
+  return '<div class="gs-card"><div class="t" style="font:600 16px/21px var(--font)">' + esc(gsSpot(x)) + '</div>'
+    + '<div class="gs-vs">Sheet: ' + gsVal(x.sheet) + ' · Roster: ' + gsVal(x.app) + '</div>'
+    + (x.why ? '<div class="small gs-late" style="margin-top:2px">' + esc(x.why) + '</div>' : '') + (x.warn ? '<div class="small gs-warn" style="margin-top:2px">' + esc(x.warn) + '</div>' : '')
+    + '<div class="gs-cell" style="margin-top:2px">' + esc(x.tab + " " + x.cell) + '</div>'
+    + '<div class="gs-two"><button class="btn sm soft" data-a="gsUse" data-id="' + k + '" data-v="sheet"' + (x.canUseSheet && !GS_WORK ? '' : ' disabled') + '>Use sheet</button>'
+    + '<button class="btn sm sec" data-a="gsUse" data-id="' + k + '" data-v="roster"' + (GS_WORK ? ' disabled' : '') + '>Use Roster</button></div></div>'; }
+function gsResolved(x){ var j = x.j || {};
+  if (x.s !== 200 || !j.ok) { toast(gsErrText(x)); return; }
+  var p = []; if (j.imported) p.push(j.imported + " brought into Roster as " + (j.imported === 1 ? "a draft" : "drafts")); if (j.wrote) p.push(j.wrote + " written to the sheet");
+  var bad = (j.refused || []).concat(j.skipped || []);
+  toast((p.length ? p.join(", ") + "." : "Nothing changed.") + (bad.length ? " " + (bad.length === 1 ? bad[0].why : bad.length + " left: " + bad[0].why) : "")); }
+A.gsUse = function(d){ gsPost("/api/sheet/resolve", { key: d.id, use: d.v }, "POST", gsResolved); };
+SHEETS.gsAll = function(o){ var list = gsOk() ? GSD.diffs || [] : [], n = o.id === "sheet" ? list.filter(function(x){ return x.canUseSheet; }).length : list.length; if (!n) return '';
+  var left = list.length - n;
+  return o.id === "sheet"
+    ? '<h4>Use the sheet for ' + gsN(n, "spot") + '?</h4><p class="s">The sheet\'s names come into Roster as drafts. Nobody is told until someone taps Publish.' + (left ? ' ' + gsN(left, "spot") + ' can\'t be brought in and stay listed.' : '') + '</p>'
+      + '<div class="btns"><button class="btn" data-a="gsAllGo" data-v="sheet">Use sheet for ' + n + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'
+    : '<h4>Use Roster for ' + gsN(n, "spot") + '?</h4><p class="s">Roster\'s names are written into those cells of the sheet. What the sheet had there is replaced. Google\'s File > Version history keeps the old values.</p>' + gsEmptyLine(gsEmpties(list))
+      + '<div class="btns"><button class="btn' + (gsEmpties(list) ? ' danger' : '') + '" data-a="gsAllGo" data-v="roster">Use Roster for ' + n + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.gsAllGo = function(d){ S.sheet = null; render.same = true; render(); gsPost("/api/sheet/resolve", { all: d.v, confirm: true }, "POST", gsResolved); };
+
+/* ---- needs a look: clashes, names not brought in, a big change held, rows and dates Roster can't match ---- */
+SCREENS.sheetLook = function(){ loadGs(); var wait = gsLoading("Needs a look"); if (wait) return wait;
+  var iss = GSD.issues || [], unm = GSD.unmatched || [], held = GSD.held, body = "";
+  if (!GSD.sheet) return { head: header("Needs a look"), body: '<div class="empty">No sheet is connected.</div>' };
+  if (!iss.length && !unm.length && !held) return { head: header("Needs a look"), body: '<div class="empty">Nothing needs a look.</div>' };
+  if (held) { body += '<div class="lbl" style="margin-top:0">Held back</div><div class="gs-card"><div class="t" style="font:600 16px/21px var(--font)">' + esc(held.text || "Big change from the sheet. Check it.") + '</div>'
+      + '<p class="small" style="margin:4px 0 0">Roster brought none of it in. Bring it in as drafts, or put Roster\'s names back in the sheet.</p>'
+      + '<div class="gs-two">' + gsBtn("sheet", "Bring in", "sm soft", ' data-s="gsHeld" data-id="bring"') + gsBtn("sheet", "Ignore", "sm sec", ' data-s="gsHeld" data-id="ignore"') + '</div></div>';
+    var hc = held.cells || [];
+    if (hc.length) body += '<div class="grp mt">' + hc.slice(0, 60).map(function(c){ return '<div class="row"><div class="m"><div class="t">' + esc(gsSpot(c)) + '</div><div class="s">' + esc(gsPlace(c)) + '</div>'
+        + '<div class="gs-vs" style="font-size:14px">Sheet: ' + gsVal(c.sheet) + ' · Roster: ' + gsVal(c.app) + '</div></div></div>'; }).join("") + '</div>'
+      + (hc.length > 60 ? '<p class="small" style="margin:6px 4px 0">And ' + (hc.length - 60) + ' more.</p>' : ''); }
+  if (iss.length) body += '<div class="lbl"' + (held ? '' : ' style="margin-top:0"') + '>Spots (' + iss.length + ')</div>' + iss.map(function(x){ var k = esc(x.key);
+      return '<div class="gs-card"><div class="small" style="color:var(--ink)">' + esc(gsPlace(x)) + '</div><div class="t" style="font:600 16px/21px var(--font)">' + esc(gsSpot(x)) + '</div>'
+        + '<div class="small' + (x.kind === "warn" ? ' gs-warn' : x.kind === "refused" ? ' gs-late' : '') + '" style="margin-top:2px">' + esc(x.text || "") + '</div>'
+        + '<div class="gs-cell" style="margin-top:2px">' + esc(x.tab + " " + x.cell) + (x.at ? ' · ' + esc(gsWhen(x.at)) : '') + '</div>'
+        + '<div class="gs-two">' + (x.canUseSheet ? '<button class="btn sm soft" data-a="gsIssue" data-id="' + k + '" data-v="useSheet"' + (GS_WORK ? ' disabled' : '') + '>Use sheet value</button>' : '')
+        + '<button class="btn sm sec" data-a="gsIssue" data-id="' + k + '" data-v="dismiss"' + (GS_WORK ? ' disabled' : '') + '>OK</button></div></div>'; }).join("");
+  if (unm.length) { var by = {}, order = [];
+    unm.forEach(function(u){ if (!by[u.tab]) { by[u.tab] = []; order.push(u.tab); } by[u.tab].push(u); });
+    body += '<div class="lbl">Not matched</div><p class="small" style="margin:-4px 4px 8px">Roster reads these from the sheet but can\'t match them, so they\'re left alone. Fix the name in the sheet, or add it in Roster.</p>'
+      + order.map(function(t){ return '<div class="lbl sm">' + esc(t) + '</div><div class="grp">' + by[t].map(function(u){ return '<div class="row"><div class="m"><div class="s" style="color:var(--ink)">' + esc(u.text) + '</div></div></div>'; }).join("") + '</div>'; }).join(""); }
+  return { head: header("Needs a look"), body: body }; };
+A.gsIssue = function(d){ gsPost("/api/sheet/issue", { key: d.id, action: d.v }, "POST", function(x){ var j = x.j || {};
+  if (x.s !== 200 || !j.ok) { toast(gsErrText(x)); return; }
+  toast(j.result === "applied" ? "Brought into Roster as a draft." : j.result === "refused" ? (j.why || "Couldn't bring that in.") : "Done."); }); };
+SHEETS.gsHeld = function(o){ var h = gsOk() && GSD.held; if (!h) return '';
+  return o.id === "bring"
+    ? '<h4>Bring in ' + gsN(h.n, "change") + '?</h4><p class="s">They come into Roster as drafts. Nobody is told until someone taps Publish. Each sync can be undone in History.</p><div class="btns"><button class="btn" data-a="gsHeldGo" data-v="bring">Bring in</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'
+    : '<h4>Ignore ' + gsN(h.n, "change") + '?</h4><p class="s">Roster writes its own names back over those cells in the sheet. Google\'s File > Version history keeps what was there.</p><div class="btns"><button class="btn danger" data-a="gsHeldGo" data-v="ignore">Put Roster\'s names back</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.gsHeldGo = function(d){ S.sheet = null; render.same = true; render();
+  gsPost("/api/sheet/held", { action: d.v }, "POST", function(x){ var j = x.j || {};
+    toast(x.s === 200 && j.ok ? (d.v === "bring" ? "Brought in " + (j.imported || 0) + " as drafts." : "Put back " + (j.wrote || 0) + " in the sheet.") + (j.held ? " " + j.held + " more changed since: held to check." : "") : gsErrText(x)); }); };
+
+/* ---- history: each sync, with undo, and the last cell changes ---- */
+var GS_RES = { applied: ["Brought in", "c-ok"], warn: ["Brought in, check it", "c-warn"], refused: ["Not brought in", "c-late"], conflict: ["Roster kept its name", "c-warn"],
+  written: ["Written to sheet", "c-acc"], undone: ["Undone", "c-mut"], held: ["Held back", "c-warn"], ignored: ["Ignored", "c-mut"] };
+SCREENS.sheetHist = function(){ loadGs(); var wait = gsLoading("History"); if (wait) return wait;
+  var runs = GSD.runs || [], log = GSD.log || [], body = "";
+  if (!runs.length && !log.length) return { head: header("History"), body: '<div class="empty">No syncs yet.</div>' };
+  body += '<div class="lbl" style="margin-top:0">Syncs</div><div class="grp">' + runs.map(function(r){ var by = r.by || "";
+      var right = r.undone ? '<span class="chip c-mut">Undone</span>' : r.canUndo ? '<button class="btn sm sec" data-a="sheet" data-s="gsUndo" data-id="' + esc(r.run) + '"' + (GS_WORK ? ' disabled' : '') + '>Undo</button>' : '';
+      return '<div class="row"><div class="m"><div class="t">' + esc(waWhen(r.at)) + '</div><div class="s">' + esc([by, r.mode === "twoway" ? "Two-way" : "Compare only"].filter(Boolean).join(" · ")) + '</div>'
+        + '<div class="s' + (r.error ? ' gs-late' : '') + '">' + esc(r.error ? "Failed: " + r.error : gsSum(r)) + '</div>'
+        + (r.undone ? '<div class="s">Undone by ' + esc(r.undone.by || "an admin") + ' ' + esc(gsWhen(r.undone.at)) + (r.undone.skipped ? ', ' + r.undone.skipped + ' left alone' : '') + '</div>' : '') + '</div>' + right + '</div>'; }).join("")
+    + (runs.length ? '' : '<div class="row"><div class="m"><div class="s">No syncs yet.</div></div></div>') + '</div>'
+    + '<p class="small" style="margin:6px 4px 0">Undo puts back what a sync brought into Roster. Spots changed since in Roster are left alone.</p>';
+  if (log.length) body += '<div class="lbl">Cell changes</div><div class="grp">' + log.map(function(l){ var r = GS_RES[l.result] || [l.result || "", "c-mut"];
+      /* an undo has no one cell: its words, its time and the chip */
+      if (l.result === "undone") return '<div class="row"><div class="m"><div class="t">' + esc(l.label || "Undo") + '</div><div class="gs-cell">' + esc(waWhen(l.at)) + '</div></div><span class="chip ' + r[1] + '">' + esc(r[0]) + '</span></div>';
+      return '<div class="row"><div class="m"><div class="t">' + esc(gsSpot(l)) + '</div><div class="s">' + esc(gsPlace(l)) + '</div>'
+        + '<div class="s">' + (l.dir === "out" ? 'Roster to sheet: ' : 'Sheet to Roster: ') + gsVal(l.was) + ' → ' + gsVal(l.now) + '</div>'
+        + '<div class="gs-cell">' + esc(l.tab + " " + l.cell + " · " + waWhen(l.at)) + '</div></div><span class="chip ' + r[1] + '">' + esc(r[0]) + '</span></div>'; }).join("") + '</div>';
+  return { head: header("History"), body: body }; };
+SHEETS.gsUndo = function(o){ var r = gsOk() && (GSD.runs || []).filter(function(x){ return x.run === o.id; })[0]; if (!r || !r.canUndo || r.undone) return '';
+  var n = r.imported || 0;
+  var two = (gsSheet() || {}).mode === "twoway";
+  return '<h4>Undo ' + (n ? 'the ' + gsN(n, "change") : 'this sync') + '?</h4><p class="s">Roster puts back the names from before ' + esc(waWhen(r.at)) + '. Spots changed since in Roster are left alone. What is put back is a draft until Publish. '
+    + (two ? 'Roster writes it into the sheet now.' : 'Compare only writes nothing, so it then shows as a difference.') + '</p>'
+    + '<div class="btns"><button class="btn" data-a="gsUndoGo" data-id="' + esc(r.run) + '">Undo</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.gsUndoGo = function(d){ S.sheet = null; render.same = true; render();
+  gsPost("/api/sheet/undo", { run: d.id }, "POST", function(x){ var j = x.j || {};
+    if (x.s !== 200 || !j.ok) { toast(gsErrText(x)); return; }
+    var sk = (j.skipped || []).length; toast("Undone " + (j.restored || 0) + "." + (sk ? " " + sk + " changed since, left alone." : "")); }); };
+
+/* ---- who can edit: the leader lock, and each team's editors ---- */
+SCREENS.sheetLock = function(){ loadGs(); var wait = gsLoading("Who can edit"); if (wait) return wait;
+  var sh = GSD.sheet, ed = GSD.editors || {}, teams = ed.teams || [];
+  if (!sh) return { head: header("Who can edit"), body: '<div class="empty">No sheet is connected.</div>' };
+  var two = sh.mode === "twoway";
+  var body = '<div class="grp"><label class="row tap"><div class="m"><div class="t">Only team leaders edit their rows</div><div class="s">' + (sh.lock ? 'On' : 'Off') + ' · each team\'s rows, from today on</div></div>'
+    + '<input type="checkbox" class="tog" data-a="gsLock"' + (sh.lock ? ' checked' : '') + (GS_WORK ? ' disabled' : '') + '></label></div>'
+    + '<p class="small" style="margin:6px 4px 0">When on, Roster protects each team\'s rows in the sheet. Only Roster, the admins and that team\'s leaders can change them. '
+    + (two ? 'It applies at the next sync.' : 'It applies once two-way is on: compare only writes nothing to the sheet.') + '</p>'
+    + '<p class="small" style="margin:6px 4px 0">The sheet\'s owner can always edit everything (a Google rule). Everyone the sheet is shared with sees every team\'s names.</p>';
+  body += '<div class="lbl">Always can edit</div><div class="grp"><div class="row"><div class="m"><div class="t">Roster</div><div class="gs-mail">' + esc(ed.saEmail || GSD.saEmail || "") + '</div></div></div>'
+    + '<div class="row"><div class="m"><div class="t">Admins</div>' + ((ed.admins || []).length ? ed.admins.map(function(e){ return '<div class="gs-mail">' + esc(e) + '</div>'; }).join("") : '<div class="s">No admin emails.</div>') + '</div></div></div>';
+  if (teams.length) body += '<div class="lbl">Each team</div><div class="grp">' + teams.map(function(t){ var em = t.emails || [], no = t.noEmail || [];
+      return '<div class="row"><div class="m"><div class="t">' + esc(t.team) + '</div><div class="s">' + esc((t.leaders || []).length ? "Leaders: " + t.leaders.join(", ") : "No leader set in Roster") + '</div>'
+        + em.map(function(e){ return '<div class="gs-mail">' + esc(e) + '</div>'; }).join("")
+        + (no.length ? '<div class="s gs-warn">' + esc(no.join(", ") + (no.length === 1 ? " has" : " have") + " no email in Roster, so can't edit.") + '</div>' : '') + '</div></div>'; }).join("") + '</div>'
+    + '<p class="small" style="margin:6px 4px 0">Add a leader\'s Google email in Team, on their page.</p>';
+  return { head: header("Who can edit"), body: body }; };
+A.gsLock = function(d, el){ var on = !!el.checked;
+  gsPost("/api/sheet", { lock: on }, "PUT", function(x){ var j = x.j || {};
+    if (x.s === 200 && j.ok) toast(on ? "Leaders only. " + ((gsSheet() || {}).mode === "twoway" ? "Applies at the next sync." : "Applies once two-way is on.") : "Anyone the sheet is shared with can edit again.");
+    else { el.checked = !on; toast(gsErrText(x)); } }); };
+
+/* More: the row for admins; a link to the sheet for team leaders */
+var baseAdminMore31 = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMore31(o); if (!r || !r.body) return r;
+  if (isAdmin() && !scoped()) { GSD = null; /* the next look is fresh */
+    /* under WhatsApp reminders, whatever that row's words are now */
+    r.body = r.body.replace(/<div class="row tap" data-a="push" data-s="waAdmin"[\s\S]*?<span class="chev">›<\/span><\/div>/, function(wa){ return wa + row("Google Sheet", "Keep the HCC Roster sheet in step", "push", "sheetAdmin"); }); return r; }
+  if (!scoped()) return r;
+  loadGsLink(); if (!GS_LINK || !GS_LINK.url) return r;
+  var link = '<a class="row tap" href="' + esc(GS_LINK.url) + '" target="_blank" rel="noopener"><div class="m"><div class="t">Open the roster sheet</div><div class="s">' + esc(GS_LINK.title || "Google Sheet") + ' · on a laptop</div></div><span class="chev">↗</span></a>';
+  r.body = r.body.replace('<div class="lbl">Planning</div><div class="grp">', '<div class="lbl">Planning</div><div class="grp">' + link); return r; };
+function loadGsLink(){ if (GS_LINK || gsLinkBusy) return; gsLinkBusy = true;
+  fetch("/api/sheet/link", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : { url: "" }; }, function(){ return null; })
+    /* a failed look is tried again on the next visit; "no sheet" is remembered until the page reloads */
+    .then(function(j){ gsLinkBusy = false; if (!j) return; GS_LINK = { url: /^https:\/\/docs\.google\.com\//.test(j.url || "") ? j.url : "", title: j.title || "" };
+      if (GS_LINK.url) { render.same = true; render(); } }); }
+
 /* ---------- WhatsApp reminders v2 (Dec 1) ----------
    Owner: a finer schedule, a say in which reminders go out, and a way to see the exact message someone got.
    The owner keeps a short list of reminders (which services, which teams, when). Everything due at the same moment
