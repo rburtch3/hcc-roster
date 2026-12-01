@@ -4456,8 +4456,8 @@ function gridSaveState(){ var busy = inflight || snapshot() !== lastSaved;
   if (failed) return gridRetryOk() ? ["bad", "Couldn't save, retrying"] : ["bad", "Couldn't save"];
   if (busy) return ["busy", "Saving…"]; return ["ok", "Saved"]; }
 function gridHead(){ var pl = gridCanPublish() ? gridPubList().length : 0, s = gridSaveState(), nreq = pendingReqs().length;
-  var nav = [["dash", "Dashboard"], ["sched", "Schedule"], ["reqs", "Requests", nreq], ["msgs", "Messaging"], ["more", "More"]];
-  return '<div class="ghd"><div class="gtitle">Roster <span>· Grid</span></div><nav class="gnav">' + nav.map(function(n){ return '<button data-a="tab" data-v="' + n[0] + '">' + n[1] + (n[2] && on("badges") ? '<span class="dot">' + n[2] + '</span>' : '') + '</button>'; }).join("") + '</nav>'
+  var nav = [["dash", "Dashboard"], ["sched", "Schedule"], ["reqs", "Requests", nreq], ["msgs", "Messaging"], ["grid", "Grid"], ["more", "More"]];
+  return '<div class="ghd"><div class="gtitle">Roster <span>· Grid</span></div><nav class="gnav">' + nav.map(function(n){ return '<button data-a="tab" data-v="' + n[0] + '"' + (n[0] === "grid" ? ' aria-current="page"' : '') + '>' + n[1] + (n[2] && on("badges") ? '<span class="dot">' + n[2] + '</span>' : '') + '</button>'; }).join("") + '</nav>'
     + '<span class="gsave ' + s[0] + '" id="gsave" role="status">' + s[1] + '</span>'
     + (gridCanPublish() ? '<button class="gpall" id="gpall" data-a="sheet" data-s="gridPubAll"' + (pl ? '' : ' disabled') + '>' + (pl ? 'Publish all (' + pl + ')' : 'All published') + '</button>' : '') + '</div>'; }
 function gridRangeText(){ var a = dt(GI.start), b = dt(GI.end); return a.getUTCDate() + " " + MON[a.getUTCMonth()] + " – " + b.getUTCDate() + " " + MON[b.getUTCMonth()] + (b.getUTCFullYear() !== dt(TODAY).getUTCFullYear() ? " " + b.getUTCFullYear() : ""); }
@@ -4770,6 +4770,24 @@ var basePatchNavGrid = patchNav;
 patchNav = function(){ var g = document.querySelector("#app .ghd");
   if (g) { if (canBack() && !g.querySelector('[data-a="back"]')) g.insertAdjacentHTML("afterbegin", NAV_BACK); return; }
   return basePatchNavGrid(); };
+
+/* ---------- Laptop top bar (Dec 2) ----------
+   Owner: "grid needs a tab at the top b/c switching screens make me hit back button". On a wide screen every admin and
+   leader screen gets the Grid's top bar (Dashboard, Schedule, Requests, Messaging, Grid, More), so the Grid is one click
+   away from anywhere. It sits outside #app, so it has its own click handler that calls the same A.tab. */
+(function(){ var st = document.createElement("style");
+  st.textContent = '#wtop{display:none;position:fixed;top:0;left:0;right:0;z-index:40}body.wtopOn #wtop{display:block}body.wtopOn .screen{top:49px}'
+    + '.gnav button[aria-current="page"]{background:var(--track);font-weight:600}';
+  document.head.appendChild(st); })();
+var WTOP = document.createElement("div"); WTOP.id = "wtop"; document.body.appendChild(WTOP);
+WTOP.addEventListener("click", function(e){ var el = e.target.closest("[data-a]"); if (!el) return; e.preventDefault(); var f = A[el.dataset.a]; if (f) f(el.dataset, el); });
+function wtopHtml(){ var nreq = pendingReqs().length, cur = S.stack && S.stack.length ? "" : S.tab.admin;
+  var nav = [["dash", "Dashboard"], ["sched", "Schedule"], ["reqs", "Requests", nreq], ["msgs", "Messaging"], ["grid", "Grid"], ["more", "More"]];
+  return '<div class="ghd"><div class="gtitle">Roster</div><nav class="gnav">' + nav.map(function(n){ return '<button data-a="tab" data-v="' + n[0] + '"' + (n[0] === cur ? ' aria-current="page"' : '') + '>' + n[1] + (n[2] && on("badges") ? '<span class="dot">' + n[2] + '</span>' : '') + '</button>'; }).join("") + '</nav></div>'; }
+var baseRenderWtop = render;
+render = function(){ baseRenderWtop();
+  var show = loaded && S.view === "admin" && gridWide() && !document.body.classList.contains("gridOn");
+  document.body.classList.toggle("wtopOn", show); if (show) { var h = wtopHtml(); if (WTOP.innerHTML !== h) WTOP.innerHTML = h; } };
 
 /* ---------- WhatsApp reminders v2 (Dec 1) ----------
    Owner: a finer schedule, a say in which reminders go out, and a way to see the exact message someone got.
