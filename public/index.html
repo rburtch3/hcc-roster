@@ -4371,6 +4371,161 @@ A.waTest = function(){ var to = ((document.getElementById("waTestTo") || {}).val
 var baseNotifSet30 = SCREENS.notifSettings;
 SCREENS.notifSettings = function(o){ var r = baseNotifSet30(o); if (r && r.body) r.body = r.body.replace("Wednesday morning and Saturday night, before you serve", "A message before you serve"); return r; };
 
+/* ---------- Add phone numbers (Dec 1) ----------
+   Owner: "add phone numbers from the google sheet to the app profiles". An admin copies the Name and Phone columns
+   (or the whole People tab) from the HCC Roster Google Sheet and pastes them on Admin > More > Add phone numbers.
+   Roster matches each name to a person, shows what would change, and saves only the ticked ones. No Google set-up.
+   The parser below is plain code with no page helpers, so test/phones.test.mjs runs it on its own. */
+/* invisible format characters (Unicode Cf: direction marks, zero-width spaces, BOM); Sheets puts some round numbers */
+var PH_CF = (function(){ try { return new RegExp("\\p{Cf}", "gu"); } catch (e) { return /[­؀-؅؜۝܏᠎​-‏‪-‮⁠-⁤⁦-⁯﻿￹-￻]/g; } })();
+function phClean(s){ return String(s == null ? "" : s).replace(PH_CF, "").replace(/\s+/g, " ").trim(); }
+/** how a name is matched: format marks gone, spaces collapsed, NFC, any case */
+function phKey(s){ var t = phClean(s); try { t = t.normalize("NFC"); } catch (e) {} return t.toLowerCase(); }
+/** the number as WhatsApp wants it (the same rules as waNumber in src/wa.js): country code and digits, "" if it isn't one */
+function phWa(raw){
+  var s = phClean(raw), d = s.replace(/\D/g, "");
+  if (!d) return "";
+  if (s.charAt(0) === "+" || s.slice(0, 2) === "00") { var x = s.slice(0, 2) === "00" ? d.slice(2) : d;
+    if (x.length === 13 && x.slice(0, 3) === "910" && /[6-9]/.test(x.charAt(3))) x = "91" + x.slice(3);
+    return x.length >= 10 && x.length <= 15 ? x : ""; }
+  if (d.length === 10 && /^[6-9]/.test(d)) return "91" + d;
+  if (d.length === 11 && d.charAt(0) === "0" && /^[6-9]/.test(d.charAt(1))) return "91" + d.slice(1);
+  if (d.length === 12 && d.slice(0, 2) === "91" && /^[6-9]/.test(d.charAt(2))) return d;
+  return "";
+}
+/** what Roster keeps: an Indian mobile as its 10 digits (as people type it on a person's page), anything else (a landline, another country) as +digits */
+function phStore(wa){ return !wa ? "" : /^91[6-9]\d{9}$/.test(wa) ? wa.slice(2) : "+" + wa; }
+/** a paste from Google Sheets: rows of tab-separated cells; a cell with a new line or a quote comes wrapped in quotes */
+function phRows(text, plain){
+  var t = String(text == null ? "" : text).replace(/\r\n?/g, "\n"), rows = [], row = [], cell = "", q = false;
+  for (var i = 0; i < t.length; i++) { var ch = t.charAt(i);
+    if (q) { if (ch === '"') { if (t.charAt(i + 1) === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
+    if (ch === '"' && cell === "" && !plain) { q = true; continue; }
+    if (ch === "\t") { row.push(cell); cell = ""; continue; }
+    if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; continue; }
+    cell += ch; }
+  if (q) return phRows(text, true); /* a quote that never closed was just a quote */
+  row.push(cell); rows.push(row);
+  return rows;
+}
+/**
+ * phParse(text, people, contacts) -> what a paste would do.
+ * people: Roster's names. contacts: { name: { phone, ... } } as GET /api/contacts gives it.
+ * Returns { header, fresh, diff, same, missing, bad, warnings, inactive, blank }; each entry is
+ * { name (Roster's spelling, or the sheet's when not in Roster), raw (the sheet's number), phone (what would be saved), old (Roster's) }.
+ */
+function phParse(text, people, contacts){
+  contacts = contacts || {};
+  var rows = phRows(text).map(function(r){ return r.map(phClean); }).filter(function(r){ return r.some(function(c){ return c; }); });
+  var out = { header: false, fresh: [], diff: [], same: [], missing: [], bad: [], warnings: [], inactive: 0, blank: 0 };
+  var nc = 0, pc = 1, ac = -1;
+  if (rows.length) { var h = rows[0].map(function(c){ return c.toLowerCase(); }), find = function(re){ for (var i = 0; i < h.length; i++) if (re.test(h[i])) return i; return -1; };
+    var n = find(/^name\b/), p = find(/^phone\b/); if (p < 0) p = find(/^(mobile|cell|whatsapp)\b/);
+    if (n >= 0 && p >= 0) { out.header = true; nc = n; pc = p; ac = find(/^active\b/); rows.shift(); } }
+  var byKey = {}; (people || []).forEach(function(p){ var k = phKey(p); if (k && !byKey[k]) byKey[k] = p; });
+  var seen = {}, order = [];
+  rows.forEach(function(r){
+    /* one cell and no tabs: "Name 98765 43210" typed or pasted from somewhere else */
+    if (r.length === 1 && !out.header) { var m = /^(.*?\S)[\s,;:|]+(\+?\d[\d\s().\-]{6,}\d)$/.exec(r[0]); if (m) r = [m[1], m[2]]; }
+    var name = r[nc] || "", raw = r[pc] || "";
+    if (!name) return;
+    if (ac >= 0 && /^n/i.test(r[ac] || "")) { out.inactive++; return; }
+    if (!raw) { out.blank++; return; }
+    var k = phKey(name);
+    if (seen[k]) seen[k].n++; else { seen[k] = { n: 1 }; order.push(k); }
+    seen[k].name = name; seen[k].raw = raw; /* the last one wins */
+  });
+  order.forEach(function(k){ var e = seen[k], who = byKey[k];
+    if (e.n > 1) out.warnings.push((who || e.name) + " is in the paste " + e.n + " times. Used the last one.");
+    if (!who) { out.missing.push({ name: e.name, raw: e.raw }); return; }
+    var wa = phWa(e.raw), old = phClean((contacts[who] || {}).phone);
+    if (!wa) { out.bad.push({ name: who, raw: e.raw, old: old }); return; }
+    var x = { name: who, raw: e.raw, phone: phStore(wa), old: old };
+    (!old ? out.fresh : phWa(old) === wa ? out.same : out.diff).push(x);
+  });
+  return out;
+}
+/* ---------- end of the phone parser ---------- */
+ADMIN_ONLY.phonesAdd = 1;
+var PH = { text: "", checked: false, pick: {}, busy: false, at: 0, of: 0, fails: [], contacts: null, load: "" };
+/* the preview is drawn from its own fresh read of everyone's numbers (load: "busy", "ok" or "err"), never from a copy
+   that failed to load: an empty copy would show every number as new and ticked, and Save would overwrite them */
+function phLoad(){ PH.load = "busy"; PH.contacts = null;
+  return fetch("/api/contacts", { cache: "no-store", credentials: "same-origin" }).then(function(res){ if (!res.ok) throw new Error(res.status); return res.json(); })
+    .then(function(j){ if (!j || !j.contacts || typeof j.contacts !== "object") throw new Error("bad"); PH.contacts = j.contacts; PH.load = "ok"; CONTACTS = j.contacts; })
+    .catch(function(){ PH.load = "err"; })
+    .then(function(){ render.same = true; render(); }); }
+/** who a save would change and how, so the list can be checked again against the numbers read just before saving */
+function phSig(list){ return list.map(function(x){ return x.name + "|" + x.phone + "|" + x.old; }).join("\n"); }
+function phPicked(r){ return r.fresh.concat(r.diff).filter(function(x){ var p = PH.pick[x.name]; return p === undefined ? r.fresh.indexOf(x) >= 0 : p; }); }
+function phRow(x, on, sub){ return '<label class="row tap"><input type="checkbox" data-a="phPick" data-id="' + esc(x.name) + '"' + (on ? ' checked' : '') + (PH.busy ? ' disabled' : '') + ' style="width:22px;height:22px;flex:none;margin:0;accent-color:var(--accent)">'
+  + '<div class="m"><div class="t">' + esc(x.name) + '</div><div class="s">' + sub + '</div></div></label>'; }
+SCREENS.phonesAdd = function(){ var head = header("Add phone numbers");
+  if (!PH.checked) return { head: head, body: '<p class="small" style="margin:0 4px 10px">Copy the Name and Phone columns from your sheet (or the whole People tab) and paste here.</p>'
+    + '<textarea class="field" id="phPaste" aria-label="Names and phone numbers" placeholder="Name&#9;Phone" autocomplete="off" autocapitalize="off" spellcheck="false" style="min-height:220px;font:400 14px/20px ui-monospace,Menlo,monospace">' + esc(PH.text) + '</textarea>'
+    + '<div class="btns"><button class="btn" data-a="phCheck">Check numbers</button></div>'
+    + '<p class="small" style="margin:10px 4px 0">Nothing is saved until you press Save on the next step.</p>' };
+  var failCard = PH.fails.length ? '<div class="card" style="margin-bottom:12px"><div class="t">Didn\'t save (' + PH.fails.length + ')</div><p class="small" style="margin:4px 0 0">' + PH.fails.map(esc).join(", ") + '. Try again.</p></div>' : "";
+  if (PH.load === "err") return { head: head, body: failCard + '<div class="empty">Couldn\'t load numbers. Try again.</div>'
+    + '<div class="btns"><button class="btn" data-a="phReload">Try again</button><button class="btn sec" data-a="phAgain">Paste again</button></div>' };
+  if (PH.load !== "ok" || !PH.contacts) { if (!PH.load) phLoad(); return { head: head, body: '<div class="empty">Loading…</div>' }; }
+  var r = phParse(PH.text, everyone(), PH.contacts), picked = phPicked(r), b = "";
+  if (PH.busy) b += '<div class="card" role="status" style="margin-bottom:12px"><div class="t">Saving ' + PH.at + ' of ' + PH.of + '…</div><p class="small" style="margin:4px 0 0">Keep this page open.</p></div>';
+  b += failCard;
+  b += '<div class="lbl" style="margin-top:0">New numbers (' + r.fresh.length + ')</div>'
+    + (r.fresh.length ? '<div class="grp">' + r.fresh.map(function(x){ return phRow(x, picked.indexOf(x) >= 0, esc(x.phone)); }).join("") + '</div>' : '<p class="small" style="margin:0 4px">No one new.</p>');
+  b += '<div class="lbl">Different from Roster (' + r.diff.length + ')</div>'
+    + (r.diff.length ? '<p class="small" style="margin:0 4px 8px">Tick the ones the sheet has right.</p><div class="grp">' + r.diff.map(function(x){ return phRow(x, picked.indexOf(x) >= 0, 'Roster: ' + esc(x.old) + '<br>Sheet: ' + esc(x.phone)); }).join("") + '</div>' : '<p class="small" style="margin:0 4px">None.</p>');
+  b += '<div class="lbl">Same already (' + r.same.length + ')</div>'
+    + (r.same.length ? '<details class="card"><summary class="small" style="cursor:pointer">Show names</summary><p class="small" style="margin:8px 0 0">' + r.same.map(function(x){ return esc(x.name); }).join(", ") + '</p></details>' : '<p class="small" style="margin:0 4px">None.</p>');
+  b += '<div class="lbl">Not in Roster (' + r.missing.length + ')</div>'
+    + (r.missing.length ? '<div class="card"><p class="small" style="margin:0">' + r.missing.map(function(x){ return esc(x.name); }).join(", ") + '</p><p class="small" style="margin:8px 0 0">The name must match Roster\'s spelling. Add them in Roster first, or fix the name in the sheet.</p></div>' : '<p class="small" style="margin:0 4px">None.</p>');
+  b += '<div class="lbl">Number doesn\'t look right (' + r.bad.length + ')</div>'
+    + (r.bad.length ? '<div class="grp">' + r.bad.map(function(x){ return '<div class="row"><div class="m"><div class="t">' + esc(x.name) + '</div><div class="s">' + esc(x.raw) + '</div></div></div>'; }).join("") + '</div><p class="small" style="margin:6px 4px 0">Fix these in the sheet, or on the person\'s page.</p>' : '<p class="small" style="margin:0 4px">None.</p>');
+  var notes = r.warnings.slice();
+  if (r.inactive) notes.push(r.inactive + (r.inactive === 1 ? " person" : " people") + " marked not active: skipped.");
+  if (r.blank) notes.push(r.blank + (r.blank === 1 ? " row has" : " rows have") + " no number: skipped.");
+  if (notes.length) b += '<div class="lbl">Notes</div><div class="card">' + notes.map(function(t){ return '<p class="small" style="margin:0 0 4px">' + esc(t) + '</p>'; }).join("") + '</div>';
+  var n = picked.length;
+  b += '<div class="btns"><button class="btn" data-a="phSave"' + (n && !PH.busy ? '' : ' disabled') + '>' + (n ? 'Save ' + n + ' number' + (n === 1 ? '' : 's') : 'Nothing ticked') + '</button>'
+    + '<button class="btn sec" data-a="phAgain"' + (PH.busy ? ' disabled' : '') + '>Paste again</button></div>';
+  return { head: head, body: b }; };
+A.phCheck = function(){ var t = ((document.getElementById("phPaste") || {}).value || "");
+  if (!phClean(t)) { toast("Paste the names and numbers first."); return; }
+  PH.text = t; PH.checked = true; PH.pick = {}; PH.fails = []; phLoad(); render(); var bd = document.getElementById("body"); if (bd) bd.scrollTop = 0; };
+A.phAgain = function(){ if (PH.busy) return; PH.checked = false; PH.fails = []; PH.load = ""; PH.contacts = null; render(); };
+A.phReload = function(){ if (PH.busy || PH.load === "busy") return; phLoad(); render(); };
+A.phPick = function(d, el){ if (PH.busy) return; PH.pick[d.id] = !!el.checked; render.same = true; render(); };
+A.phSave = function(){ if (PH.busy || !isAdmin() || PH.load !== "ok" || !PH.contacts) return;
+  var list = phPicked(phParse(PH.text, everyone(), PH.contacts)); if (!list.length) return;
+  PH.busy = true; PH.at = 0; PH.of = list.length; PH.fails = []; render.same = true; render();
+  var ok = 0, put = function(name, contact){ return fetch("/api/contacts", { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name, contact: contact }) })
+    .then(function(res){ if (!res.ok) throw new Error(res.status); }); };
+  /* the latest saved copy, so an email or WhatsApp number someone just changed is kept */
+  fetch("/api/contacts", { cache: "no-store", credentials: "same-origin" }).then(function(res){ if (!res.ok) throw new Error(res.status); return res.json(); })
+    .then(function(j){ if (!j || !j.contacts || typeof j.contacts !== "object") throw new Error("bad");
+      var fresh = j.contacts, i = 0;
+      /* someone's number changed since the preview (another admin, or a slow load): save nothing and show the new preview */
+      var now = phPicked(phParse(PH.text, everyone(), fresh));
+      if (phSig(now) !== phSig(list)) { PH.contacts = fresh; CONTACTS = fresh; PH.changed = true;
+        var was = phSig(list).split("\n"); now.forEach(function(x){ if (was.indexOf(phSig([x])) < 0) delete PH.pick[x.name]; }); /* a tick given to the old number isn't kept */
+        return; }
+      var next = function(){ if (i >= list.length) return Promise.resolve();
+        var x = list[i++], c = Object.assign({}, fresh[x.name] || {}, { phone: x.phone }); PH.at = i; render.same = true; render();
+        return put(x.name, c).then(function(){ ok++; fresh[x.name] = c; delete PH.pick[x.name]; }, function(){ PH.fails.push(x.name); }).then(next); };
+      return next().then(function(){ CONTACTS = fresh; }); })
+    .catch(function(){ if (!ok && !PH.fails.length) list.forEach(function(x){ PH.fails.push(x.name); }); })
+    .then(function(){ PH.busy = false;
+      if (PH.changed) { PH.changed = false; toast("Some numbers changed. Check again."); render.same = true; render(); return; }
+      toast(ok ? "Saved " + ok + " number" + (ok === 1 ? "" : "s") + "." + (PH.fails.length ? " " + PH.fails.length + " didn't save." : "") : "Nothing saved. Check your connection and try again.");
+      phLoad(); render.same = true; render(); }); };
+/* More > People: next to Team, for admins */
+var baseAdminMore31 = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMore31(o); if (!r || !r.body || !isAdmin()) return r;
+  var team = row("Team", "Everyone who serves, by ministry", "push", "contacts"), add = row("Add phone numbers", "Paste them from your Google Sheet", "push", "phonesAdd");
+  r.body = r.body.indexOf(team) >= 0 ? r.body.replace(team, team + add) : r.body.replace('<div class="lbl">People</div><div class="grp">', '<div class="lbl">People</div><div class="grp">' + add);
+  return r; };
+
 Promise.all([load(), loadMe()]).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });
