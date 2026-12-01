@@ -64,7 +64,7 @@ When the Cloud API is set up too, the admin screen lets you choose which one sen
 
    For both: Category **Utility**, Language **English** (code `en`), and one **Visit website** button, **Static** URL: `See More Details` → `https://roster.hyderabadchristiancenter.com`
 
-   **`serve_reminder_1`**, body exactly:
+   **`serve_reminder`**, body exactly:
 
      ```
      Hi {{1}}, this is HCC Roster with a reminder.
@@ -78,7 +78,7 @@ When the Cloud API is set up too, the admin screen lets you choose which one sen
      - {{2}} `today (Wednesday 2 Dec)`
      - {{3}} `Wednesday Evening: Usher, Ushers | Please arrive 7:00 PM, starts 8:00 PM`
 
-   **`serve_reminder_2`**, body exactly:
+   **`serve_reminder_3`**, body exactly:
 
      ```
      Hi {{1}}, this is HCC Roster with a reminder.

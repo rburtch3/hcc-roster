@@ -77,8 +77,8 @@ test("no number, an unusable number and already sent are skipped with a reason",
 
 test("the Cloud API request is an approved template with flat text parameters", () => {
   const b = waBody("919848012345", ["Ann", "today", "a\nb\tc   d"], ENV);
-  assert.equal(b.type, "template"); assert.equal(b.template.name, "serve_reminder_1"); assert.equal(b.template.language.code, "en");
-  assert.equal(waBody("1", ["Ann", "today", "x", "y"], ENV).template.name, "serve_reminder_2");
+  assert.equal(b.type, "template"); assert.equal(b.template.name, "serve_reminder"); assert.equal(b.template.language.code, "en");
+  assert.equal(waBody("1", ["Ann", "today", "x", "y"], ENV).template.name, "serve_reminder_3");
   assert.equal(waBody("1", ["Ann", "today", "x", "y"], { ...ENV, WA_TEMPLATE_2: "two" }).template.name, "two");
   assert.deepEqual(b.template.components[0].parameters.map((p) => p.text), ["Ann", "today", "a b c d"]);
   assert.equal(waBody("1", [], { ...ENV, WA_TEMPLATE: "x", WA_LANG: "en_US" }).template.language.code, "en_US");
@@ -290,5 +290,5 @@ test("two spots at one service share a line; a time with no arrive time says Sta
     slots: [{ sid: "w1", person: "Ann", role: "Worship Lead", team: "Song Service" }, { sid: "w1", person: "Ann", role: "Door Unlock", team: "Facilities" }] };
   const it = waDue(st, { Ann: { phone: "9848012345" } }, waCfgOf({}), "wed", "2026-12-02").items[0];
   assert.deepEqual(it.params.slice(2), ["Wednesday Evening: Worship Lead, Song Service & Door Unlock, Facilities | Starts 8:00 PM"]);
-  assert.equal(waBody(it.to, it.params, ENV).template.name, "serve_reminder_1");
+  assert.equal(waBody(it.to, it.params, ENV).template.name, "serve_reminder");
 });

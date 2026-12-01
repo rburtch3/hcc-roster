@@ -8,8 +8,8 @@
 //   WA_PHONE_ID     the "Phone number ID" of the business number (not the number itself)
 //   WA_APP_SECRET   secret: the Meta app's App Secret, to check that webhook calls really come from Meta
 //   WA_VERIFY_TOKEN secret: any random text, typed again in Meta's webhook setup
-//   WA_TEMPLATE_1   optional, default "serve_reminder_1": the template for one service ({{1}} name, {{2}} day, {{3}} the service line)
-//   WA_TEMPLATE_2   optional, default "serve_reminder_2": the template for two services ({{3}} and {{4}}, one line each)
+//   WA_TEMPLATE_1   optional, default "serve_reminder": the template for one service ({{1}} name, {{2}} day, {{3}} the service line)
+//   WA_TEMPLATE_2   optional, default "serve_reminder_3": the template for two services ({{3}} and {{4}}, one line each)
 //   WA_LANG optional, default "en"; WA_GRAPH optional, default "v27.0"
 //   APP_URL         optional, the app's address for the link in the message
 
@@ -134,7 +134,7 @@ export function serveLines(serves, times) {
 /** The template has room for one or two service lines: a third (only if the admin adds more services to a run) joins the second. */
 function fit(list) { return list.length <= 2 ? list.map(flat) : [flat(list[0]), flat(list.slice(1).join(" · "))]; }
 /** The template for this many parameters: name and day, then one or two service lines. */
-export function waTemplate(params, env) { return (params || []).length >= 4 ? (env && env.WA_TEMPLATE_2) || "serve_reminder_2" : (env && env.WA_TEMPLATE_1) || "serve_reminder_1"; }
+export function waTemplate(params, env) { return (params || []).length >= 4 ? (env && env.WA_TEMPLATE_2) || "serve_reminder_3" : (env && env.WA_TEMPLATE_1) || "serve_reminder"; }
 /** The Cloud API request for one reminder. */
 export function waBody(to, params, env) {
   return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "template",
