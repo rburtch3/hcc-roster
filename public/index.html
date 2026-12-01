@@ -4466,7 +4466,7 @@ SCREENS["admin:grid"] = function(){
   gridBuild();
   var lead = !isAdmin() && !!scoped();
   var bar = '<div class="gbar"><div class="gtabs" role="tablist">' + GI.tabs.map(function(t){ return '<button role="tab" data-a="gridTab" data-v="' + esc(t.id) + '"' + (GI.tab && t.id === GI.tab.id ? ' aria-current="true"' : '') + '>' + esc(t.name) + '</button>'; }).join("") + '</div>'
-    + '<button class="gbtn" data-a="gridPage" data-v="-1">‹ Earlier</button><button class="gbtn" data-a="gridPage" data-v="0">Today</button><button class="gbtn" data-a="gridPage" data-v="1">Later ›</button><span class="grange">' + esc(gridRangeText()) + '</span>'
+    + '<button class="gbtn" data-a="gridPage" data-v="-1">‹ Earlier</button><button class="gbtn" data-a="gridPage" data-v="0">Today</button><button class="gbtn" data-a="gridPage" data-v="1">Later ›</button>' + (isAdmin() ? '<button class="gbtn" data-a="sheet" data-s="newOneOff">+ Add service</button>' : '') + '<span class="grange">' + esc(gridRangeText()) + '</span>'
     + (lead ? '<label class="gmine"><input type="checkbox" data-a="gridMine"' + (GRID.mine ? ' checked' : '') + '>My teams only</label>' : '')
     + '<span class="gsp"></span><span class="glg"><i class="d"></i>Draft</span><span class="glg"><i class="o"></i>Open</span><span class="glg"><b>Red</b> away or double-booked</span><span class="glg"><i style="background:var(--accent);border-radius:50%;width:7px;height:7px;border:0"></i>Request</span></div>';
   var body = !GI.tab ? '<div class="empty">No services yet.</div>'
@@ -4702,6 +4702,14 @@ document.addEventListener("contextmenu", function(ev){ if (!gridOn() || S.sheet)
   if (!x || !gridCellCan(c.i, c.j)) return; ev.preventDefault(); gridSelect(c.i, c.j); A.gridDetails({ id: x.id }); });
 /* ---- buttons ---- */
 A.gridTab = function(d){ gridCancelEdit(); GRID.tab = d.v; LS.set("roster.gridTab", d.v); GRID.cur = GRID.end = null; render(); };
+/* + Add service in the Grid (owner, Dec 1: "give a way to add an adhoc service - like fri night revival"): the app's one-off
+   service form; after adding, stay on the Grid and open the One-off tab at the new service's first date */
+var baseAddOneOffGrid = A.addOneOff;
+A.addOneOff = function(d){ var fromGrid = gridOn(), n = S.services.length, from = (document.getElementById("ooFrom") || {}).value || "";
+  baseAddOneOffGrid(d);
+  if (!fromGrid || S.services.length === n) return;
+  S.tab.admin = "grid"; GRID.tab = "_oneoff"; GRID.cur = GRID.end = null;
+  GRID.start = from && from > isoAdd(TODAY, GRID.weeks * 7 - 1) ? from : null; render.same = true; render(); };
 A.gridPage = function(d){ gridCancelEdit(); var v = +d.v; GRID.start = v === 0 ? null : isoAdd(GRID.start || TODAY, v * 28); render(); };
 A.gridMine = function(d, el){ gridCancelEdit(); GRID.mine = !!el.checked; LS.set("roster.gridMine", GRID.mine ? null : "0"); render.same = true; render(); };
 /* the spot's own sheet (pick someone, flag, note, leave open): the one Schedule opens */
