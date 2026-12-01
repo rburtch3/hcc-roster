@@ -5343,10 +5343,28 @@ SCREENS["admin:more"] = function(o){ var r = baseAdminMorePh(o); if (!r || !r.bo
   r.body = r.body.indexOf(team) >= 0 ? r.body.replace(team, team + add) : r.body.replace('<div class="lbl">People</div><div class="grp">', '<div class="lbl">People</div><div class="grp">' + add);
   return r; };
 
-Promise.all([load(), loadMe()]).then(function(){ hubApply(); loaded = true;
+Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });
+
+/* ---------- Laptop screens (Dec 2): the bridge to /wide.js and the screen files after this script ----------
+   Owner: "build new views for the laptop that are diff than the mobile view". Each laptop screen is its own file
+   (/wide.js has the shared parts; wide-dash.js, wide-sched.js, wide-reqs.js and wide-people.js one screen each), so
+   the screens can be worked on apart. They need this script's data, actions and helpers: RosterIn(fn) runs fn as if
+   it were written here, at the end of this script, so it sees S, A, SHEETS, SCREENS, render and every helper, and
+   wraps them the way the layers above do. WIDE holds the shared laptop helpers that /wide.js fills in.
+   The first screen waits until those files have run (wideReady): a file still loading when the roster arrived would
+   otherwise miss the first draw. A file that fails to load (offline) only means the phone screens are drawn. */
+var WIDE = {};
+window.RosterIn = function(fn, name){ if (typeof fn !== "function") throw new TypeError("RosterIn takes a function");
+  return eval("(" + String(fn) + ")\n//# sourceURL=" + String(name || "roster-in.js").replace(/[^\w.\/-]/g, ""))(); };
+function wideReady(){ return new Promise(function(ok){ if (document.readyState !== "loading") ok(); else document.addEventListener("DOMContentLoaded", function(){ ok(); }); }); }
 })();
 </script>
+<script src="/wide.js?v=1"></script>
+<script src="/wide-dash.js?v=1"></script>
+<script src="/wide-sched.js?v=1"></script>
+<script src="/wide-reqs.js?v=1"></script>
+<script src="/wide-people.js?v=1"></script>
 
 </body></html>
