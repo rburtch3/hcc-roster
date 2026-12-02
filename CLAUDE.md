@@ -9,7 +9,7 @@
 
 ## How changes go live
 
-- Work on a branch, test, then ask ONE batched yes before pushing to `main`.
+- Work on a branch and test. When every test passes, go live without asking (owner, Dec 2: "auto go live after tests pass"). Afterwards, send him the live link and pictures. If any test fails, don't go live: fix it, or tell him what's blocked.
 - Pushing to `main` deploys (Cloudflare Workers Builds).
 - Non-`main` branch builds show "failure"; that's normal.
 - Before each go-live, save the current `main` as a `good-YYYY-MM-DD[x]` branch for rollback.
