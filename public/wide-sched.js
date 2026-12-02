@@ -66,6 +66,7 @@ var WS = {
   + '.wsmid .wcols{margin-top:16px;gap:14px}'
   + '.wsteam{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}'
   + '.wsth{display:flex;align-items:baseline;gap:8px;padding:10px 14px 8px;border-bottom:1px solid var(--line);background:#FBFBFC}'
+  + 'body.wideOn .wsteam .row.ws-add{min-height:38px}.wsteam .ws-add .t{color:var(--accent)!important}'
   + '.wsth b{flex:1;font:600 15px/20px var(--font)}.wsth span{font:500 13px/18px var(--font);color:var(--muted)}.wsth span.full{color:var(--ok)}'
   + 'body.wideOn .wsteam .row{box-sizing:border-box;min-height:46px;padding:6px 6px 6px 12px;gap:10px;border-top:1px solid var(--line)}'
   + 'body.wideOn .wsteam .row:first-child{border-top:0}'
@@ -157,8 +158,9 @@ function wsSpotRow(x, sv){ var can = gridCan(x.team), h = on("bids") && !x.perso
     + (why.length ? '<div class="wsw">' + esc(why.join(" · ")) + '</div>' : '') + '</div>'
     + right + (can ? '<button class="wsdots" data-a="sheet" data-s="fill" data-id="' + esc(x.id) + '" title="Spot details: flag, note, more" aria-label="Spot details">…</button>' : '') + '</div>'; }
 function wsTeamCard(team, sl, sv){ var ks = ckFor(team, sv.svc), n = sl.filter(function(x){ return x.person && x.status !== "declined"; }).length;
-  return '<div class="wsteam"><div class="wsth"><b>' + esc(team) + '</b><span' + (n === sl.length ? ' class="full"' : '') + '>' + n + '/' + sl.length + '</span></div>'
+  return '<div class="wsteam"><div class="wsth"><b>' + esc(team) + '</b><span' + (sl.length && n === sl.length ? ' class="full"' : '') + '>' + n + '/' + sl.length + '</span></div>'
     + sl.map(function(x){ return wsSpotRow(x, sv); }).join("")
+    + (sv.date >= TODAY && gridCan(team) ? '<div class="row tap ws-add" data-a="sheet" data-s="addSpot" data-id="' + esc(sv.id + "|" + team) + '" tabindex="0" data-wnav title="Add a spot to ' + esc(team) + '"><div class="m"><div class="t">+ Add spot</div></div></div>' : '')
     + ks.map(function(k){ var done = k.items.filter(function(_, i){ return S.ticks[sv.id + "|" + k.id + "|" + i]; }).length;
       return '<div class="row tap wsck" data-a="push" data-s="checklistsAdmin" tabindex="0" data-wnav><div class="m"><div class="t">' + esc(k.title) + ' checklist</div><div class="s">By ' + esc(k.due) + '</div></div><span class="chip ' + (done === k.items.length ? 'c-ok' : 'c-mut') + '">' + done + '/' + k.items.length + ' done</span><span class="chev">›</span></div>'; }).join("")
     + '</div>'; }
@@ -181,7 +183,7 @@ function wsService(sv, day){ var admin = isAdmin(), list = svcsOn(day);
   h += evBanner(sv.date);
   if (sv.date < TODAY) h += '<p class="wspassed">This date has passed.</p>';
   var order = [], cards = [];
-  Object.keys(ROLES).forEach(function(team){ var ts = sl.filter(function(x){ return x.team === team; }); if (!ts.length) return;
+  Object.keys(ROLES).forEach(function(team){ var ts = sl.filter(function(x){ return x.team === team; }); if (!ts.length && !spotEmptyTeam(sv, team)) return; /* its last spot removed: still there, with "+ Add spot" */
     ts.forEach(function(x){ order.push(x.id); }); cards.push(wsTeamCard(team, ts, sv)); });
   /* spots on a team no longer in the set-up still show, as their own card */
   var seen = {}; order.forEach(function(id){ seen[id] = 1; });
@@ -213,7 +215,7 @@ function wsPicker(x, sv){ return wsFull(function(){
     + (on("notes") && x.note ? '<div class="wspline">Note: ' + esc(x.note) + '</div>' : '')
     + (wsWhy(x, sv).length ? '<div class="wsw" style="margin-top:8px">' + esc(wsWhy(x, sv).join(" · ")) + '</div>' : '')
     + '<div class="wspb">' + WIDE.btn("Spot details", { a: "sheet", s: "fill", id: x.id }, { title: "Flag, note for the volunteer, post to Open spots" })
-    + (x.person ? WIDE.btn("Leave open", { a: "clearSlot", id: x.id }) : '')
+    + (x.person ? WIDE.btn("Leave open", { a: "clearSlot", id: x.id }) : (typeof spotRemovable === "function" && spotRemovable(x) ? '<button class="gbtn" data-a="rmSpot" data-id="' + esc(x.id) + '" style="color:var(--late)">Remove this spot</button>' : ''))
     + WIDE.btn("Close", { a: "wsSpot", id: x.id }, { title: "Close the picker (Esc)" }) + '</div></div>';
   var hs = on("bids") && !x.person ? hands(x) : [];
   if (hs.length) h += '<div class="lbl">Raised their hand</div><div class="grp">' + hs.map(function(r){ return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + '</div><div class="s">Asked to serve this spot</div></div><button class="btn sm" data-a="assignHand" data-id="' + esc(r.id) + '">Pick</button></div>'; }).join("") + '</div>';
@@ -258,6 +260,14 @@ WIDE.register("admin:sched", wsDraw, { keys: function(ev){ var k = ev.key;
   if (k === "t" || k === "T") { A.wkToday(); return true; }
   return false; } });
 WIDE.sheetW.tplEdit = 600;
+/* Add spot (the app's sheet): a spot added to the service showing is picked, so a name can go on it straight away */
+var baseAddSpotWs = A.addSpot;
+A.addSpot = function(d, el){ var had = {}, onIt = !!WIDE.cur && WIDE.cur.key === "admin:sched";
+  S.slots.forEach(function(y){ if (y) had[y.id] = 1; });
+  var r = baseAddSpotWs(d, el);
+  if (onIt) { var x = S.slots.filter(function(y){ return y && !had[y.id] && y.sid === S.adminSid; })[0];
+    if (x) { WS.spot = x.id; WIDE.q.wsq = ""; WS.focus = "#wsq"; WS.reveal = true; render.same = true; render(); } }
+  return r; };
 
 /* ---------------- actions (navigation in this screen only; changes use the app's own actions) ---------------- */
 /* the calendar's month arrows */

@@ -202,10 +202,30 @@ test("serves: volunteers change none, only ask for cover on their own; team lead
   d = await now(); d.requests[0].state = "approved"; by(d, "1").person = null; by(d, "1").status = "open"; by(d, "3").person = "Cy"; by(d, "3").status = "confirmed"; by(d, "2").person = "Cy";
   r = await (await vput(s, 7, d, cy)).json(); assert.equal(r.held, 1);
   got = await now(); assert.equal(by(got, "3").person, "Cy"); assert.equal(by(got, "1").person, null); assert.equal(by(got, "2").person, "Ben"); assert.equal(got.requests[0].state, "approved");
-  // a leader changes anything
+  // a leader changes anything (but the Features switches, which nobody changes since Dec 2)
   d = await now(); by(d, "2").person = "Ana"; d.feat = { levels: false }; d.requests = [];
   r = await (await vput(s, 8, d, ADMIN)).json(); assert.equal(r.held, undefined);
-  got = await now(); assert.equal(by(got, "2").person, "Ana"); assert.deepEqual(got.feat, { levels: false }); assert.deepEqual(got.requests, []);
+  got = await now(); assert.equal(by(got, "2").person, "Ana"); assert.deepEqual(got.feat, {}); assert.deepEqual(got.requests, []);
+});
+
+test("Features switches (removed Dec 2) stay as they were: no save changes them, an admin's included", async () => {
+  const s = mem();
+  await s.putItem("hubLinks", { "u-ana": "Ana", "u-cy": "Cy" });
+  // saved before Dec 2, with one feature off
+  await s.put(0, JSON.stringify({ services: [], slots: [], requests: [], feat: { bids: false }, cfg: { leaders: { Media: "Cy" }, pool: { Media: ["Ana", "Cy"] } } }));
+  const now = async () => (await (await handleState(req("GET"), s)).json()).data;
+  for (const [who, feat] of [[ADMIN, { bids: true, swaps: false }], [ADMIN, {}], [await sess("u-cy"), { bids: true }], [await sess("u-ana"), { levels: false }]]) {
+    const d = await now(); d.feat = feat; d.slots = [{ id: "x" + Object.keys(feat).length }];
+    const { rev } = await (await handleState(req("GET"), s)).json();
+    assert.equal((await vput(s, rev, d, who)).status, 200);
+    assert.deepEqual((await now()).feat, { bids: false });
+  }
+  // a save without feat keeps it too
+  const d = await now(); delete d.feat; const { rev } = await (await handleState(req("GET"), s)).json();
+  await vput(s, rev, d, ADMIN); assert.deepEqual((await now()).feat, { bids: false });
+  // nothing saved before: none kept, every feature on
+  const e = mem(); await vput(e, 0, { slots: [], feat: { bids: false } }, ADMIN);
+  assert.deepEqual((await (await handleState(req("GET"), e)).json()).data.feat, {});
 });
 
 test("leader-only content and other people's own settings: a volunteer's changes are put back; team leaders and admins keep theirs", async () => {

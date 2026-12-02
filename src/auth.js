@@ -122,7 +122,6 @@ export async function handleMe(request, env, store) {
 /**
  * /api/access (admins). GET: { requests: [{ id, want, who, email, phone, at }], linked: [names] }.
  * POST { id, name }: links that sign-in to name (approve). POST { id, deny: true }: drops the request.
- * POST { name, unlink: true }: frees a name from whatever sign-in holds it.
  */
 export async function handleAccess(request, store, isAdmin) {
   if (!isAdmin) return new Response("Admins only", { status: 403 });
@@ -133,11 +132,6 @@ export async function handleAccess(request, store, isAdmin) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   let b; try { b = await request.json(); } catch { return json({ ok: false, error: "Bad JSON" }, 400); }
   const name = String((b && b.name) || "").trim().slice(0, 80), id = String((b && b.id) || "");
-  if (b.unlink) {
-    if (!name) return json({ ok: false, error: "name" }, 400);
-    let n = 0; for (const k of Object.keys(links)) if (links[k] === name) { delete links[k]; n++; }
-    await store.putItem("hubLinks", links); return json({ ok: true, removed: n });
-  }
   if (!reqs[id]) return json({ ok: false, error: "no such request" }, 404);
   if (!b.deny) {
     if (!name) return json({ ok: false, error: "name" }, 400);

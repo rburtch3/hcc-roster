@@ -324,8 +324,8 @@ button.stat:active{background:var(--track)}
 <div class="page">
   <div class="top">
     <span class="tag">HCC Roster</span>
-    <h1>HCC Roster, 7shifts style, with the 15 new features</h1>
-    <p>Switch between the leader's Admin view and a volunteer's view. Whatever you do in one view shows up in the other: confirm a serve, swap, pick up an open spot, approve it, post an announcement. The 15 new features are listed on the right; switch any of them off under Admin, More, Features.</p>
+    <h1>HCC Roster</h1>
+    <p>Switch between the leader's Admin view and a volunteer's view. Whatever you do in one view shows up in the other: confirm a serve, swap, pick up an open spot, approve it, post an announcement.</p>
   </div>
   <div class="switch" role="group" aria-label="View">
     <button type="button" data-v="admin">Admin (leader)</button>
@@ -718,7 +718,7 @@ SCREENS.chat = function(o){
 
 /* ---------------- admin screens ---------------- */
 SCREENS["admin:dash"] = function(){
-  var sv = dashSvc(); if (!sv) return { head: header("Dashboard"), body: '<div class="empty">No services coming up. Add dates to the Sheet.</div>' };
+  var sv = dashSvc(); if (!sv) return { head: header("Dashboard"), body: '<div class="empty">No services coming up.</div>' };
   var sl = S.slots.filter(function(x){ return x.sid === sv.id; });
   var c = { confirmed: 0, pending: 0, open: 0, declined: 0 }; sl.forEach(function(x){ c[x.person ? x.status : "open"]++; });
   var tot = sl.length || 1;
@@ -777,7 +777,7 @@ SCREENS["admin:sched"] = function(){
 SCREENS["admin:msgs"] = function(){ return { head: header("Messages", { right: '<button class="ic" data-a="sheet" data-s="announce" aria-label="New announcement">＋</button>' }), body: msgsBody() }; };
 SCREENS["admin:more"] = function(){
   var body = '<div class="lbl">People</div><div class="grp">' + row("Team", "Everyone who serves, by ministry", "push", "contacts") + row("Availability and blockouts", blockSummary(), "tab", "reqs") + '</div>'
-    + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", "Attendance and what happened", "push", "notes") + row("Templates", "Your usual line-ups", "sheet", "templates") + row("Services and roles", Object.keys(SVC).join(", "), "toast", "Services and roles come from the Google Sheet.") + '</div>'
+    + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", "Attendance and what happened", "push", "notes") + row("Templates", "Your usual line-ups", "sheet", "templates") + row("Services and roles", Object.keys(SVC).join(", "), "toast", "Services and roles.") + '</div>'
     + '<div class="lbl">Settings</div><div class="grp">' + row("Notifications", "", "push", "notifSettings") + row("HCC Hub home", "", "hub", "") + '</div>';
   return { head: header("More"), body: body };
 };
@@ -896,24 +896,10 @@ function drawJumps(){
   jumpBox.innerHTML = "";
   JUMPS[S.view].forEach(function(j){ var b = document.createElement("button"); b.type = "button"; b.textContent = j[0]; b.addEventListener("click", j[1]); jumpBox.appendChild(b); });
 }
-/* ================= Test copy: the 15 new features, each with an on/off switch ================= */
-var FEATS = [
-  ["picker","Picker warnings","When you fill a spot: who's away, who doesn't do that service, who's already serving (you can still double book them)."],
-  ["drafts","Draft tags","Changes show a yellow Draft tag until you publish, and Publish only tells the people whose spots changed."],
-  ["notes","Spot notes","A short note on a spot, like \"Kids room A, bring keys\", that the volunteer sees."],
-  ["templates","Templates","Save a service's line-up and drop it onto another date."],
-  ["swaps","Swaps","A volunteer asks someone to swap; they accept, then a leader approves."],
-  ["bids","Hands up on open spots","Volunteers raise a hand for an open spot; you see everyone who did and pick one."],
-  ["events","Event banners","\"Baptism Sunday\" and the like on the schedule, dashboard and volunteers' cards."],
-  ["home","Volunteer home","Home says whether they serve today and shows the week with dots on serving days."],
-  ["badges","Badges","Counts of what's waiting on the tabs."],
-  ["attendance","Attendance","After a service, mark each person Came, Late, No-show, Sick or Called off."],
-  ["notify","Notification settings","Volunteers pick which messages they get; publishing skips anyone who turned schedule messages off."],
-  ["checklists","Service checklists","Setup lists per team and service; volunteers tick items and you see who did what."],
-  ["audience","Announcements by date","Send an announcement only to the people serving on one date and service."],
-  ["onboarding","Onboarding to-dos","Things new volunteers read and confirm, like the child-safety policy."],
-  ["shoutouts","Shout-outs","Thank someone with a badge; it shows on their team's Messages."]
-];
+/* ================= Features ================= */
+/* Dec 2 (owner: "remove the features switches", "Keep as they are now"): the Features on/off screen is gone. Each
+   feature stays as it was that day: on(id) is false only for one switched off before then (S.feat[id] === false), and
+   nothing changes S.feat any more (the server keeps the saved value, src/worker.js keepFeat). */
 function on(id){ return !S.feat || S.feat[id] !== false; }
 function isoAdd(iso, n){ var d = dt(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); }
 function slotAt(s, sid, team, role){ return s.slots.filter(function(x){ return x.sid === sid && x.team === team && x.role === role; })[0]; }
@@ -1162,32 +1148,29 @@ SCREENS["admin:sched"] = function(){
   body += evBanner(sv.date);
   body += '<div class="pick mt"><button data-a="sheet" data-s="copy">Copy last week</button>' + (on("templates") ? '<button data-a="sheet" data-s="templates">Templates</button>' : '') + '<button data-a="autofill">Auto-fill open</button>' + (on("events") ? '<button data-a="sheet" data-s="addEvent">Add event banner</button>' : '') + '</div>';
   Object.keys(ROLES).forEach(function(team){
-    var sl = S.slots.filter(function(x){ return x.sid === sv.id && x.team === team; }); if (!sl.length) return;
+    var sl = S.slots.filter(function(x){ return x.sid === sv.id && x.team === team; }); if (!sl.length && !spotEmptyTeam(sv, team)) return; /* its last spot removed: still there, with "+ Add spot" */
     var ks = ckFor(team, sv.svc);
     body += '<div class="lbl">' + team + '<span class="small" style="text-transform:none;letter-spacing:0">' + sl.filter(function(x){ return x.person && x.status !== "declined"; }).length + '/' + sl.length + '</span></div><div class="grp">' + sl.map(function(x){
       var h = on("bids") && !x.person ? hands(x).length : 0;
       var right = h ? '<span class="chip c-acc">' + h + ' hand' + (h > 1 ? 's' : '') + ' up</span>' : statusChip(x);
       var draft = x.dirty ? (on("drafts") ? ' <span class="chip c-warn">Draft</span>' : '<span class="unpub" title="Not published"></span>') : '';
       return '<div class="row tap" data-a="sheet" data-s="fill" data-id="' + x.id + '"><span class="av' + (x.person && x.status !== "declined" ? '' : ' g') + '">' + (x.person ? initials(x.person) : '+') + '</span><div class="m"><div class="t">' + esc(x.person || "Fill this spot") + draft + '</div><div class="s">' + esc(x.role) + (on("notes") && x.note ? ' · Note: ' + esc(x.note) : '') + '</div></div>' + right + '</div>'; }).join("")
+      + spotAddRow(sv, team)
       + ks.map(function(k){ var done = k.items.filter(function(_, i){ return S.ticks[sv.id + "|" + k.id + "|" + i]; }).length; return '<div class="row tap" data-a="push" data-s="checklistsAdmin"><div class="m"><div class="t" style="font-weight:500">' + esc(k.title) + ' checklist</div><div class="s">By ' + esc(k.due) + '</div></div><span class="chip ' + (done === k.items.length ? 'c-ok' : 'c-mut') + '">' + done + '/' + k.items.length + ' done</span><span class="chev">›</span></div>'; }).join("") + '</div>';
   });
   return { head: header("Schedule", { right: '<button class="ic txt" data-a="sheet" data-s="publish">' + (dirty || !sv.published ? 'Publish' + (dirty ? ' (' + dirty + ')' : '') : '✓') + '</button>' }), body: body };
 };
 SCREENS["admin:more"] = function(){
-  var nOn = FEATS.filter(function(f){ return on(f[0]); }).length;
   var body = '<div class="lbl">People</div><div class="grp">' + row("Team", "Everyone who serves, by ministry", "push", "contacts") + row("Availability and blockouts", blockSummary(), "tab", "reqs")
     + (on("onboarding") ? row("Onboarding to-dos", "Who has read and confirmed", "push", "todosAdmin") : '') + '</div>'
     + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", on("attendance") ? "Attendance and what happened" : "What happened", "push", "notes")
     + (on("templates") ? row("Templates", S.templates.length + " saved line-ups", "sheet", "templates") : '')
     + (on("checklists") ? row("Checklists", "Setup lists per team and service", "push", "checklistsAdmin") : '')
     + (on("events") ? row("Events", S.events.length + " coming up", "push", "eventsAdmin") : '')
-    + row("Services and roles", Object.keys(SVC).join(", "), "toast", "Services and roles come from the Google Sheet.") + '</div>'
-    + '<div class="lbl">Settings</div><div class="grp">' + row("Features", nOn + " of " + FEATS.length + " on", "push", "features") + (on("notify") ? row("Notifications", "", "push", "notifSettings") : '') + row("HCC Hub home", "", "hub", "") + '</div>'
+    + row("Services and roles", Object.keys(SVC).join(", "), "toast", "Services and roles.") + '</div>'
+    + '<div class="lbl">Settings</div><div class="grp">' + (on("notify") ? row("Notifications", "", "push", "notifSettings") : '') + row("HCC Hub home", "", "hub", "") + '</div>'
     + '<div class="lbl">This phone</div><div class="grp">' + row("Volunteer view", "See the roster as a volunteer", "toVol", "") + row("Lock Admin", "Asks for the leader PIN next time", "lockAdmin", "") + '</div>';
   return { head: header("More"), body: body };
-};
-SCREENS.features = function(){
-  return { head: header("Features"), body: '<p class="small" style="margin:0 4px 12px">Switch off anything you don\'t want. Volunteers stop seeing it right away; nothing is deleted.</p><div class="grp">' + FEATS.map(function(f){ return '<label class="row tap"><div class="m"><div class="t">' + esc(f[1]) + '</div><div class="s">' + esc(f[2]) + '</div></div><input type="checkbox" class="tog" data-a="feat" data-k="' + f[0] + '"' + (on(f[0]) ? ' checked' : '') + '></label>'; }).join("") + '</div>' };
 };
 var FLAGS = ["Came","Late","No-show","Sick","Called off"];
 SCREENS.notes = function(){
@@ -1271,7 +1254,6 @@ A.acceptSwap = function(d){ var r = req(d.id); r.stage = 2; S.notifs.unshift({ t
 A.declineSwap = function(d){ var r = req(d.id); r.state = "declined"; toast(r.from + " is told."); render.same = true; render(); };
 A.doneTodo = function(d){ (S.todoDone[d.id] = S.todoDone[d.id] || {})[ME] = dm(TODAY); toast("Thanks. Your leader can see you've done it."); render.same = true; render(); };
 A.tick = function(d, el){ if (el.checked) S.ticks[d.k] = { by: S.view === "admin" ? ADMIN : ME, at: "Just now" }; else delete S.ticks[d.k]; render.same = true; render(); };
-A.feat = function(d, el){ S.feat[d.k] = el.checked; toast(FEATS.filter(function(f){ return f[0] === d.k; })[0][1] + (el.checked ? " is on" : " is off")); render.same = true; render(); };
 A.flag = function(d){ var ls = lastSvc(); if (!ls) return; var k = ls.id + "|" + d.p; if (S.attend[k] === d.v) delete S.attend[k]; else S.attend[k] = d.v; render.same = true; render(); };
 A.saveSpotNote = function(d){ var x = slot(d.id); x.note = (document.getElementById("spotNote").value || "").trim(); S.sheet = null; toast(x.note ? "Note saved. " + (x.person || "Whoever serves") + " sees it on their card." : "Note removed."); render.same = true; render(); };
 A.useTemplate = function(d){ var t = S.templates[+d.id], n = 0, sv = svc(S.adminSid);
@@ -1291,7 +1273,6 @@ app.addEventListener("submit", function(e){ var f = e.target; if (f.dataset.a !=
 
 function goSvc(id){ S.view = "admin"; A.openSvc({ id: id }); }
 JUMPS.admin = JUMPS.admin.concat([
-  ["Features (on/off)", function(){ A.tab({ v: "more" }); push("features"); }],
   ["Picker warnings", function(){ goSvc("s0"); S.sheet = { s: "fill", id: slotAt(S,"s0","Media","Sound").id }; render(); }],
   ["Hands up on an open spot", function(){ goSvc("s0"); S.sheet = { s: "fill", id: slotAt(S,"s0","Media","Camera/Video").id }; render(); }],
   ["Draft tags and publish", function(){ goSvc("s0"); S.sheet = { s: "publish" }; render(); }],
@@ -1377,8 +1358,10 @@ function merge3(b, m, t){
       var bi = byId(b), mi = byId(m), ti = byId(t); out = [];
       t.forEach(function(x){ var bx = bi[x.id], mx = mi[x.id];
         if (bx && !mx) { if (!same(x, bx)) out.push(x); return; }
+        if (!bx && mx && !same(mx, x)) clashes++; /* new on both sides with one id: theirs is kept, so say so (Dec 2) */
         out.push(mx && bx ? merge3(bx, mx, x) : x); });
-      m.forEach(function(x){ if (bi[x.id] || ti[x.id]) { seenOld = true; return; } (seenOld ? back : front).push(x); });
+      /* mine changed but they removed it (a spot filled here, removed there): it stays removed, and the person is told */
+      m.forEach(function(x){ if (bi[x.id] && !ti[x.id] && !same(x, bi[x.id])) clashes++; if (bi[x.id] || ti[x.id]) { seenOld = true; return; } (seenOld ? back : front).push(x); });
       return front.concat(out, back);
     }
     var bs = b.map(J), ms = m.map(J), ts = t.map(J);
@@ -1531,7 +1514,6 @@ JUMPS = {
     ["New announcement", function(){ A.tab({ v: "msgs" }); S.sheet = { s: "announce" }; render(); }],
     ["Service notes and attendance", function(){ A.tab({ v: "more" }); push("notes"); }],
     ["Team", function(){ A.tab({ v: "more" }); push("contacts"); }],
-    ["Features (on/off)", function(){ A.tab({ v: "more" }); push("features"); }],
     ["Templates", function(){ var sv = nextSvc(); if (!sv) return; A.openSvc({ id: sv.id }); S.sheet = { s: "templates" }; render(); }],
     ["Checklists", function(){ A.tab({ v: "more" }); push("checklistsAdmin"); }],
     ["Onboarding to-dos", function(){ A.tab({ v: "more" }); push("todosAdmin"); }],
@@ -1552,7 +1534,6 @@ drawJumps.v = null;
 
 
 /* ---------- 7shifts look (Nov 15): Home, serve details, Messaging, open spots switch ---------- */
-FEATS.push(["openspots","Open spots","Open spots up for grabs on Home, and the list where volunteers take a spot."]);
 var ORG = "Hyderabad Christian Center";
 var PAL = ["#E8B4D2","#8FCFC2","#B5CB8C","#F3B1A2","#A6BDF2","#EFCB82","#C6B1EA","#93D1E8"];
 var DOTS = ["#E9A6CF","#16B2D6","#2DD4B4","#F59E0B","#7C83F7","#F06A6A","#5BBE6A","#C084FC"];
@@ -2014,13 +1995,24 @@ A.addTeam = function(){
   rolesCfg(); ROLES[n] = {}; POOL[n] = [];
   S.sheet = null; push("teamRoles", { id: n }); toast(n + " added. Add its positions here, and its people from Team.");
 };
+/* a new open spot on one service (Dec 2), placed after that team's spots on the service so it shows with them; Add spot
+   ("Just this service") and addPosition both use it. The id ends in a code made here, not the next free number: two
+   devices adding the same position at once got the same id, so the save merged them into one spot and lost a fill. */
+function spotOpen(sid, t, r){ var base = sid + "|" + t + "|" + r, id;
+  do { id = base + "|n" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); } while (S.slots.some(function(x){ return x.id === id; }));
+  var x = { id: id, sid: sid, team: t, role: r, person: null, status: "open", dirty: true }, at = -1;
+  S.slots.forEach(function(y, j){ if (y && y.sid === sid && y.team === t) at = j; });
+  if (at < 0) S.slots.push(x); else S.slots.splice(at + 1, 0, x); return x; }
+/* a position on a team for one kind of service: it joins Services and roles and every upcoming service of that kind gets
+   an open spot. Returns how many spots were added. More > Services and roles and Add spot's "Every ..." both use it. */
+function addPosition(t, k, r){
+  rolesCfg(); if (!ROLES[t]) ROLES[t] = {}; if (!ROLES[t][k]) ROLES[t][k] = []; ROLES[t][k].push(r);
+  var n = 0; upc().filter(function(sv){ return sv.svc === k; }).forEach(function(sv){ spotOpen(sv.id, t, r); n++; });
+  return n; }
 A.addRole = function(d){
   var t = d.id, k = d.v, el = document.getElementById("ar" + d.p), r = el ? el.value.trim().replace(/\s+/g, " ") : "";
   if (!r) { toast("Type a position first."); render(); return; }
-  rolesCfg(); if (!ROLES[t]) ROLES[t] = {}; if (!ROLES[t][k]) ROLES[t][k] = []; ROLES[t][k].push(r);
-  var n = 0;
-  upc().filter(function(sv){ return sv.svc === k; }).forEach(function(sv){ var base = sv.id + "|" + t + "|" + r, i = 0; while (S.slots.some(function(x){ return x.id === base + "|" + i; })) i++;
-    S.slots.push({ id: base + "|" + i, sid: sv.id, team: t, role: r, person: null, status: "open", dirty: true }); n++; });
+  var n = addPosition(t, k, r);
   toast(r + " added to " + t + (n ? ": " + n + " open spot" + (n > 1 ? "s" : "") + " on upcoming services. Publish from Schedule." : "."));
   render.same = true; render();
 };
@@ -2207,14 +2199,7 @@ document.addEventListener("input", function(e){
 document.addEventListener("change", function(e){ var t = e.target; if (t && t.id === "ooFrom") { var to = document.getElementById("ooTo"); if (to && /^\d{4}-\d{2}-\d{2}$/.test(t.value) && to.value !== t.value) { to.min = t.value; to.value = t.value; } } });
 
 /* ===== From the 7shifts videos (Nov 16), each with its own switch ===== */
-FEATS.push(["annmore","More announcement groups","Send to a role, or to the people not serving on a date. Volunteers only see announcements meant for them."]);
-FEATS.push(["seen","Seen counts","Leaders see how many people opened each announcement, like Seen by 3 of 27."]);
-FEATS.push(["annphoto","Photos on announcements","Add one picture to an announcement."]);
-FEATS.push(["levels","Levels","Mark each person as Volunteer, Assistant leader or Leader. It shows on Team and their profile."]);
-FEATS.push(["flags","Flag a spot","Leaders flag a spot with a short reason, like New, needs help. It shows on the schedule."]);
-FEATS.push(["sortsched","Sort the full roster","On Full roster, volunteers sort by time, role, person or team, and can show every team."]);
 /* Temporary availability was removed from the Availability page (Nov 16, user comment "remove this section"). */
-FEATS.push(["notifchan","Phone and email","In Notifications, each kind of message has its own Phone and Email switch."]);
 
 LOCAL.rosterSort = 1; LOCAL.rosterAll = 1;
 function objOf(k){ if (!S[k] || typeof S[k] !== "object" || Array.isArray(S[k])) S[k] = {}; return S[k]; }
@@ -2359,9 +2344,6 @@ SCREENS.notifSettings = function(){ if (!on("notifchan") || S.view === "admin") 
 var baseSetting10 = A.setting;
 A.setting = function(d, el){ baseSetting10(d, el); if (/_ph$/.test(d.k)) S.settings[d.k.slice(0, -3)] = el.checked; };
 /* ---------- volunteer sign-in, team leader view, team thank-you chats (Nov 16) ---------- */
-FEATS.push(["volpin","Emergency contact","Each volunteer can save an emergency contact. Only they can change it; admins see it on their page."]);
-FEATS.push(["teamlead","Team leader view","Team leaders and assistants get a leader view for their own team only. Admins see everything."]);
-FEATS.push(["teamthanks","Team thank-you chats","Each team gets a Thanks chat in Messaging. Shout-outs post there too."]);
 var EMERG_ME, emBusy = false, EMERG_ALL = null, emAllBusy = false;
 function vk(){ var v = null; try { v = JSON.parse(LS.get("roster.vkey") || "null"); } catch (e) {} return v && v.name === ME && v.key ? v.key : ""; }
 function volHeaders(h){ h = h || {}; var k = vk(); if (k) { h["x-vol-name"] = encodeURIComponent(ME); h["x-vol-key"] = k; } return h; }
@@ -2409,7 +2391,7 @@ visibleReq = function(r){ if (!baseVisReq11(r)) return false; var sc = scoped();
     return r; }; });
 var baseMore11 = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(){ var sc = scoped(); if (!sc) return baseMore11();
-  return { head: header("More"), body: scopeBanner(sc) + '<div class="card"><div class="t">You lead ' + esc(sc.join(", ")) + '</div><div class="small">You can fill spots, answer requests, run your team\'s checklists and to-dos, and message your team. Features, templates, services and who leads each team stay with admins.</div></div>'
+  return { head: header("More"), body: scopeBanner(sc) + '<div class="card"><div class="t">You lead ' + esc(sc.join(", ")) + '</div><div class="small">You can fill spots, answer requests, run your team\'s checklists and to-dos, and message your team. Templates, services and who leads each team stay with admins.</div></div>'
     + '<div class="lbl">People</div><div class="grp">' + row("Team", "Your team's people", "push", "contacts") + row("Availability and blockouts", blockSummary(), "tab", "reqs")
     + (on("onboarding") ? row("Onboarding to-dos", "Who on your team has read and confirmed", "push", "todosAdmin") : '') + '</div>'
     + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", on("attendance") ? "Attendance and what happened" : "What happened", "push", "notes")
@@ -2486,7 +2468,6 @@ A.sendShout = function(d, el){ baseShout11(d, el); var h = S.shouts[0]; if (!on(
 /* blockout dates: To follows From and can't be earlier */
 document.addEventListener("change", function(e){ if (!e.target || e.target.id !== "bf") return; var t = document.getElementById("bt"); if (!t) return; t.min = e.target.value; if (!t.value || t.value < e.target.value) t.value = e.target.value; });
 /* ---------- schedule header like 7shifts: month picker, today, week strip (Nov 16) ---------- */
-FEATS.push(["weekhead","Week strip on Schedule","Schedule opens with the month, a today button, My serves or Full roster, and a Sun to Sat week strip. A dot marks days you serve."]);
 LOCAL.wkDay = 1;
 (function(){ var st = document.createElement("style"); st.textContent =
   '.wkm{border:0;background:none;color:var(--ink);font:600 20px/26px var(--font);display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:4px 8px}'
@@ -2806,7 +2787,7 @@ A.hubLink = function(d){
     .then(function(r){ return r.json().then(function(j){ return { s: r.status, j: j }; }); })
     .then(function(x){
       if (x.s === 200) { HUBME.name = x.j.name; hubApply(); S.stack = []; S.tab.vol = "home"; toast("You're " + x.j.name + " on Roster now."); render(); return; }
-      toast(x.j && x.j.error === "taken" ? d.id + " is linked to a different HCC Hub sign-in. A leader can free it in More › HCC Hub sign-ins, then pick it again." : "Couldn't save that. Try again."); render.same = true; render(); },
+      toast(x.j && x.j.error === "taken" ? d.id + " is linked to a different sign-in. Pick your own name, or ask an admin." : "Couldn't save that. Try again."); render.same = true; render(); },
       function(){ toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
 var baseWhoScreen15 = SCREENS.who;
 SCREENS.who = function(o){
@@ -2912,26 +2893,6 @@ app.addEventListener("change", function(e){ var f = e.target; if (!f || f.id !==
   img.onerror = function(){ URL.revokeObjectURL(url); toast("Couldn't read that photo. Try another one."); render.same = true; render(); };
   img.src = url; });
 
-/* Leaders: free a name that's linked to someone's HCC Hub sign-in */
-var HUBLINKS = null;
-function loadHubLinks(){ if (HUBLINKS) return; HUBLINKS = { busy: true };
-  fetch("/api/hublinks", { headers: authHeaders(), credentials: "same-origin", cache: "no-store" }).then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(j){ HUBLINKS = j && j.names ? { names: j.names } : { error: true }; render.same = true; render(); }, function(){ HUBLINKS = { error: true }; render.same = true; render(); }); }
-SCREENS.hubLinks = function(){ loadHubLinks(); var h = HUBLINKS || {};
-  var body = '<p class="small" style="margin:0 4px 10px">Each name here is tied to one HCC Hub sign-in. If someone signs in a new way and gets "already linked", unlink their name. They then pick it again after signing in.</p>';
-  if (h.busy) body += '<div class="empty">Loading…</div>';
-  else if (h.error) body += '<div class="empty">Couldn\'t load the list. Unlock Admin and try again.</div>';
-  else if (!h.names.length) body += '<div class="empty">No one is linked yet.</div>';
-  else body += '<div class="grp">' + h.names.map(function(n){ return '<div class="row"><div class="m"><div class="t">' + esc(n) + '</div></div><button class="btn sm sec" style="width:auto" data-a="hubUnlink" data-id="' + esc(n) + '">Unlink</button></div>'; }).join("") + '</div>';
-  return { head: header("HCC Hub sign-ins"), body: body }; };
-A.hubUnlink = function(d){
-  fetch("/api/hublinks", { method: "POST", headers: authHeaders(), credentials: "same-origin", body: JSON.stringify({ name: d.id, unlink: true }) })
-    .then(function(r){ if (!r.ok) throw new Error(r.status); HUBLINKS = null; toast(d.id + " is free to pick again."); render.same = true; render(); })
-    .catch(function(){ toast("Couldn't unlink. Try again."); render.same = true; render(); }); };
-var baseAdmMore17 = SCREENS["admin:more"];
-SCREENS["admin:more"] = function(o){ var r = baseAdmMore17(o); if (!r || (typeof scoped === "function" && scoped())) return r;
-  r.body = r.body.replace(/(<div class="lbl">People<\/div><div class="grp">)/, '$1' + row("HCC Hub sign-ins", "Unlink a name tied to someone's sign-in", "push", "hubLinks"));
-  return r; };
 /* "already linked": say what to do */
 
 /* ---------- install on the phone (Nov 16): Home Screen app, offline copy, sign-in handed over from the browser ---------- */
@@ -3181,7 +3142,7 @@ function fixView(){
      an old link) is put back on the screen before it */
   if (r !== "admin") for (var i = 0; i < (S.stack || []).length; i++) if (S.stack[i] && ADMIN_ONLY[S.stack[i].s]) { S.stack = S.stack.slice(0, i); S.sheet = null; break; }
 }
-var ADMIN_ONLY = { admins: 1, accessReqs: 1, linkMe: 1, hubLinks: 1, features: 1, svcTimes: 1, svcRoles: 1, teamRoles: 1 };
+var ADMIN_ONLY = { admins: 1, accessReqs: 1, linkMe: 1, hubLinks: 1, svcTimes: 1, svcRoles: 1, teamRoles: 1 }; /* Features went Dec 2: no screen, so an old link closes back to More */
 /* Nov 18: a screen opens only for someone it is for, and only for something that is still there. A typed address or
    an old link to anything else closes back to the screen under it. (Team leaders could open Features and Service
    times, volunteers the leaders' screens: every change there was quietly put back by the server.) */
@@ -3326,7 +3287,7 @@ SCREENS.accessReqs = function(){ loadAcc();
       return '<div class="card mt"><div class="t">' + esc(q.want) + '</div><div class="small">' + esc(q.who) + (contactLine(q) ? " · " + esc(contactLine(q)) : "") + '</div>'
         + '<div class="small" style="margin-top:4px">' + (taken ? "Someone else is already signed in as " + esc(q.want) + ". Saying yes moves the name to this sign-in." : known ? "On the roster." : "Not on the roster yet. Saying yes adds them as a volunteer.") + '</div>'
         + '<div class="btns"><button class="btn" data-a="accYes" data-id="' + esc(q.id) + '">Yes, that\'s ' + esc(q.want) + '</button><button class="btn sec" data-a="sheet" data-s="accPick" data-id="' + esc(q.id) + '">Another name</button><button class="btn sec" data-a="accNo" data-id="' + esc(q.id) + '">Say no</button></div></div>'; }).join("") : '<div class="card"><div class="small">No one is waiting.</div></div>')
-    + '<div class="lbl">Signed in</div><div class="grp">' + (linked.length ? linked.map(function(n){ return '<div class="row tap" data-a="sheet" data-s="accUnlink" data-id="' + esc(n) + '"><div class="m"><div class="t">' + esc(n) + '</div><div class="s">Tap to free this name</div></div><span class="chev">›</span></div>'; }).join("") : '<div class="row"><div class="m"><div class="s">No one yet.</div></div></div>') + '</div>'
+    + '<div class="lbl">Signed in</div><div class="grp">' + (linked.length ? linked.map(function(n){ return '<div class="row"><div class="m"><div class="t">' + esc(n) + '</div></div></div>'; }).join("") : '<div class="row"><div class="m"><div class="s">No one yet.</div></div></div>') + '</div>'
     + '<p class="small" style="margin:6px 4px 0">People whose phone or email is saved in Roster sign in without asking.</p>') }; };
 function accReq(id){ return ACC && ACC.requests.filter(function(q){ return q.id === id; })[0]; }
 function addPerson(name){ if (everyone().indexOf(name) >= 0) return; var c = S.cfg = S.cfg || {}; c.people = (c.people || []).concat([name]); applyCfg(); saveSoon(); }
@@ -3337,8 +3298,7 @@ A.accNo = function(d){ postJ("/api/access", { id: d.id, deny: true }).then(funct
 SHEETS.accPick = function(o){ var q = accReq(o.id) || {};
   return '<h4>Who is ' + esc(q.who || "this") + '?</h4><div class="grp" style="max-height:50vh;overflow:auto">' + everyone().map(function(p){ return '<div class="row tap" data-a="accAs" data-id="' + esc(o.id) + '" data-v="' + esc(p) + '"><div class="m"><div class="t">' + esc(p) + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div><div class="btns"><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
 A.accAs = function(d, el){ A.accYes({ id: d.id }, el, d.v); };
-SHEETS.accUnlink = function(o){ return '<h4>Free ' + esc(o.id) + '?</h4><p class="s">Their sign-in stops opening Roster as ' + esc(o.id) + '. If their phone or email is saved, they get it back the next time they sign in.</p><div class="btns"><button class="btn danger" data-a="accUnlink" data-id="' + esc(o.id) + '">Free the name</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
-A.accUnlink = function(d){ postJ("/api/access", { name: d.id, unlink: true }).then(function(x){ accDone(x, d.id + " is free."); }, function(){ toast("Couldn't reach Roster. Try again."); render(); }); };
+/* Dec 2: "free the name" went (owner: "remove that feature"). Saying yes to a sign-in request still moves a name. */
 SCREENS.admins = function(){ loadAdmins(); var me = [(HUBME.signedInAs || "").toLowerCase()];
   return { head: header("Admins"), body: '<p class="small" style="margin:0 4px 10px">Admins see everything and choose who leads each team. Team leaders get their team\'s leader view and volunteers the volunteer view, on their own.</p>'
     + '<div class="grp">' + (ADMINS === null ? '<div class="row"><div class="m"><div class="s">Loading…</div></div></div>' : ADMINS.map(function(a){ var you = me.indexOf(a) >= 0; /* your own row is not a button: you can't take yourself off */
@@ -3358,7 +3318,7 @@ SCREENS.linkMe = function(){ loadAcc();
   return { head: header("Your Roster name"), body: '<p class="small" style="margin:0 4px 10px">Pick your name if you serve too. Then Volunteer view shows your own serves.</p><div class="grp">' + everyone().map(function(p){ var held = p !== hubName() && ACC && ACC.linked.indexOf(p) >= 0; /* someone else is signed in as this name: ask before taking it */
       return '<div class="row tap" ' + (held ? 'data-a="sheet" data-s="linkTake"' : 'data-a="linkMe"') + ' data-id="' + esc(p) + '"><div class="m"><div class="t">' + esc(p) + '</div>' + (p === hubName() ? '<div class="s">You</div>' : held ? '<div class="s">Someone is signed in as this name</div>' : '') + '</div><span class="chev">›</span></div>'; }).join("") + '</div>' }; };
 A.linkMe = function(d){ var go = function(){ return postJ("/api/me", { name: d.id }); };
-  (hubName() ? postJ("/api/access", { name: hubName(), unlink: true }).then(go) : go()).then(function(x){
+  go().then(function(x){ /* /api/me moves your sign-in to the new name; the old one is let go there */
     if (x.s === 200 && x.j && x.j.name) { HUBME.name = x.j.name; ACC = null; S.stack = []; S.sheet = null; toast("You're " + x.j.name + " on Roster."); }
     else if (x.s === 200) { toast("Your sign-in has ended. Sign in again."); whoNow(); } else toast("Couldn't save that. Try again."); render(); },
     function(){ toast("Couldn't reach Roster. Try again."); render(); }); };
@@ -3366,7 +3326,7 @@ A.linkMe = function(d){ var go = function(){ return postJ("/api/me", { name: d.i
 var basePerson20 = SCREENS.person;
 SCREENS.person = function(o){ var r = basePerson20(o); if (!r) return r;
   r.body = r.body.replace(/<div class="lbl sm">Sign-in<\/div>[\s\S]*?<\/button><\/div><\/div>/, function(){ if (!isAdmin()) return '</div>'; loadAcc(); var on2 = ACC && ACC.linked.indexOf(o.id) >= 0;
-    return '<div class="lbl sm">Sign-in</div><div class="small">' + (ACC === null ? 'Loading…' : on2 ? 'Signed in to Roster.' : 'Hasn\'t signed in yet. Saving their phone or email lets them sign in without asking.') + '</div>' + (on2 ? '<div class="btns"><button class="btn sec" data-a="sheet" data-s="accUnlink" data-id="' + esc(o.id) + '">Free this name</button></div>' : '') + '</div>'; });
+    return '<div class="lbl sm">Sign-in</div><div class="small">' + (ACC === null ? 'Loading…' : on2 ? 'Signed in to Roster.' : 'Hasn\'t signed in yet. Saving their phone or email lets them sign in without asking.') + '</div>'  + '</div>'; });
   return r; };
 /* ---------- Nov 17: admins open on the admin page right after signing in; admins change names and info ---------- */
 var JUST_SIGNED_IN = /[?&]signedin=1(&|$)/.test(location.search);
@@ -3441,7 +3401,7 @@ SCREENS["admin:dash"] = function(o){ var r = baseAdminDash24(o); if (!r || !r.bo
   return r; };
 function youCard(){ var n = hubName();
   if (!n) return isAdmin() ? '<div class="card tap" data-a="push" data-s="linkMe" role="button" style="display:flex;gap:12px;align-items:center;cursor:pointer;margin-bottom:12px">' + ava("", 52)
-    + '<div class="m"><div class="t" style="font:600 17px/22px var(--font)">' + esc(HUBME.signedInAs || "Admin") + '</div><div class="small">Admin · Pick your Roster name to add your picture</div></div><span class="chev" style="margin-left:auto">›</span></div>' : '';
+    + '<div class="m" style="min-width:0"><div class="t" style="font:600 17px/22px var(--font);overflow-wrap:anywhere">' + esc(HUBME.signedInAs || "Admin") + '</div><div class="small">Admin · Pick your Roster name to add your picture</div></div><span class="chev" style="margin-left:auto">›</span></div>' : '';
   var teams = allTeamsOf(n); leadsOf(n).forEach(function(t){ if (teams.indexOf(t) < 0) teams.push(t); });
   return '<div class="card tap" data-a="push" data-s="profile" role="button" aria-label="Edit your profile" style="display:flex;gap:12px;align-items:center;cursor:pointer;margin-bottom:12px">'
     + (PHOTOS[n] ? ava(n, 52) : '<span class="av" style="width:52px;height:52px;font-size:17px">' + esc(initials(n)) + '</span>')
@@ -3578,13 +3538,13 @@ A.postAnn = function(d, el){ var wa = document.getElementById("anWa"), share = w
   var r = basePostAnn25(d, el);
   if (share && S.announcements.length > n0 && (ti || tx)) window.open("https://wa.me/?text=" + encodeURIComponent((ti ? "*" + ti + "*" + (tx ? "\n\n" : "") : "") + tx), "_blank", "noopener");
   return r; };
-/* an admin's page for a person says whether they have signed in, with a way to free the name (this block was lost
+/* an admin's page for a person says whether they have signed in (this block was lost
    when PINs went) */
 var basePerson26 = SCREENS.person;
 SCREENS.person = function(o){ var r = basePerson26(o); if (!r || !r.body || !isAdmin() || S.view !== "admin") return r;
   loadAcc(); var inn = ACC && ACC.linked.indexOf(o.id) >= 0;
   r.body += '<div class="lbl sm">Sign-in</div><div class="small" style="margin:0 4px">' + (ACC === null ? 'Loading…' : inn ? 'Signed in to Roster.' : 'Hasn\'t signed in yet. Saving their phone or email lets them sign in without asking.') + '</div>'
-    + (inn ? '<div class="btns"><button class="btn sec" data-a="sheet" data-s="accUnlink" data-id="' + esc(o.id) + '">Free this name</button></div>' : '');
+    ;
   return r; };
 
 /* a serve you have already asked about is not offered again (it filed a second identical swap, or threw the note away) */
@@ -3994,301 +3954,11 @@ merge3 = function(b, m, t){
   SLOT_UNIT.forEach(function(k){ if (!(k in o) && k in src) o[k] = src[k]; });
   return o; };
 
-/* ---------- Google Sheet (Dec 1) ----------
-   Owner: "use my google sheet". Roster keeps the owner's own sheet "HCC Roster" in step with the roster, in its own layout
-   (src/sheets.js does the work, inside Roster's server). It starts in "Compare only": it reads the sheet, writes nothing,
-   and lists where the sheet and Roster disagree, so an admin settles each one. "Two-way" then brings sheet edits in as
-   drafts every 5 minutes and writes Roster's changes into the sheet. Admins run it from More > Google Sheet; team
-   leaders get a link to open the sheet. This only reads and saves through /api/sheet*. */
-ADMIN_ONLY.sheetAdmin = 1; ADMIN_ONLY.sheetDiffs = 1; ADMIN_ONLY.sheetLook = 1; ADMIN_ONLY.sheetHist = 1; ADMIN_ONLY.sheetLock = 1;
-var GSD = null, gsBusy = false, GS_WORK = "", GS_LINK = null, gsLinkBusy = false, gsSoon = null;
-var gsCss = document.createElement("style");
-gsCss.textContent = '.gs-two{display:flex;gap:8px;margin-top:10px}.gs-two .btn{flex:1}'
-  + '.gs-vs{font:400 15px/20px var(--font);color:var(--ink);margin-top:2px}.gs-vs b{font-weight:600}'
-  + '.gs-warn{color:var(--warn)}.small.gs-warn,.s.gs-warn{color:var(--warn)}.gs-late,.small.gs-late,.s.gs-late{color:var(--late)}.row .s.gs-warn{color:var(--warn)}.row .s.gs-late{color:var(--late)}'
-  + '.btn[disabled]{opacity:.4;cursor:default}'
-  + '.gs-cell{font:12px/16px ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}'
-  + '.gs-mail{font:13px/18px ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;color:var(--ink)}'
-  + 'a.row,a.row:visited{color:inherit;text-decoration:none}a.btn{text-decoration:none}'
-  + '.gs-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}.gs-card+.gs-card{margin-top:10px}';
-document.head.appendChild(gsCss);
-function loadGs(force){ if ((GSD && !force) || gsBusy || !isAdmin()) return; gsBusy = true;
-  fetch("/api/sheet", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.json().then(function(j){ return { s: r.status, j: j }; }, function(){ return { s: r.status, j: null }; }); })
-    .then(function(x){ GSD = x.s === 200 && x.j ? x.j : { error: (x.j && x.j.error) || true }; gsBusy = false; render.same = true; render(); },
-      function(){ GSD = { error: true }; gsBusy = false; render.same = true; render(); }); }
-/* refresh in the background: what is on screen stays until the new copy arrives */
-function gsRefresh(){ gsBusy = false; loadGs(true); }
-function gsOk(){ return GSD && !GSD.error; }
-function gsSheet(){ return gsOk() ? GSD.sheet : null; }
-/* "" in a cell is an empty cell: say so, not a blank */
-function gsVal(v){ return v ? '<b>' + esc(v) + '</b>' : 'empty'; }
-function gsWhen(at){ return at ? waClockText(at) : ""; }
-function gsPlace(x){ return [x.date ? dShort(x.date) : "", x.svcName || x.svc || x.tab].filter(Boolean).join(" · "); }
-function gsSpot(x){ return [x.team, x.label || x.role].filter(Boolean).join(" · "); }
-function gsN(n, one, many){ return n + " " + (n === 1 ? one : many || one + "s"); }
-/* one line for what a sync did, in the owner's words */
-function gsSum(r){ var p = [];
-  if (r.imported) p.push(r.imported + " from the sheet"); if (r.wrote) p.push(r.wrote + " to the sheet");
-  if (r.conflicts) p.push(gsN(r.conflicts, "clash", "clashes")); if (r.refused) p.push(r.refused + " not brought in");
-  if (r.held) p.push(r.held + " held back"); if (r.diffs) p.push(gsN(r.diffs, "difference"));
-  return p.length ? p.join(", ") : r.mode === "compare" ? "No differences" : "No changes"; }
-function gsErrText(x, fb){ return (x && x.j && x.j.error) || fb || "Couldn't do that. Try again."; }
-/* every answer that changed something: the toast, then a fresh copy of the screen */
-function gsPost(url, body, method, done){ if (GS_WORK) { toast("One moment, still working."); return; }
-  GS_WORK = url; render.same = true; render();
-  /* poll: drafts brought in (or put back) show in the Schedule now, not at the next 30 s look */
-  return postJ(url, body, method).then(function(x){ GS_WORK = ""; done(x); gsRefresh(); poll(); },
-    function(){ GS_WORK = ""; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); }
-function gsBtn(a, label, cls, extra){ return '<button class="btn ' + (cls || "") + '" data-a="' + a + '"' + (extra || "") + (GS_WORK ? ' disabled' : '') + '>' + esc(label) + '</button>'; }
-function gsLoading(title){ var head = header(title);
-  if (!GSD) return { head: head, body: '<div class="empty">Loading…</div>' };
-  if (GSD.error) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="gsReload">Try again</button></div>' };
-  return null; }
-A.gsReload = function(){ GSD = null; loadGs(true); render(); };
-
-/* ---- the main screen ---- */
-SCREENS.sheetAdmin = function(){ loadGs(); var wait = gsLoading("Google Sheet"); if (wait) return wait;
-  var d = GSD, sh = d.sheet, body = "";
-  if (!d.ready) body += '<div class="card" style="margin-bottom:12px"><div class="t">Not set up yet</div><p class="small" style="margin:4px 0 0">Add the Cloudflare secret '
-    + esc((d.missing && d.missing.length ? d.missing : ["GOOGLE_SA_KEY"]).join(", ")) + ' in <a href="https://dash.cloudflare.com/?to=/:account/workers/services/view/hcc-roster/production/settings" target="_blank" rel="noopener">Roster\'s Cloudflare settings ↗</a>. The steps are in docs/sheet-setup.md.</p></div>';
-  if (d.keyError) body += '<div class="warnbox" style="margin-bottom:12px">' + esc(d.keyError) + ' <a href="https://dash.cloudflare.com/?to=/:account/workers/services/view/hcc-roster/production/settings" target="_blank" rel="noopener">Cloudflare settings ↗</a></div>';
-  if (d.saEmail) body += '<div class="lbl" style="margin-top:0">Roster\'s Google address</div><div class="grp"><div class="row"><div class="m"><div class="gs-mail">' + esc(d.saEmail) + '</div></div><button class="btn sm soft" data-a="gsCopy">Copy</button></div></div>'
-    + '<p class="small" style="margin:6px 4px 0">Share your sheet with this address as Editor. Untick "Notify people".</p>';
-  if (!sh) return { head: header("Google Sheet"), body: body + gsConnectBlock(d) };
-  return { head: header("Google Sheet"), body: body + gsSheetBlock(d) }; };
-
-function gsConnectBlock(d){
-  return '<div class="lbl">Connect your sheet</div>'
-    + '<input class="field" id="gsUrl" type="url" inputmode="url" autocomplete="off" placeholder="Paste the sheet\'s link">'
-    + '<div class="btns">' + gsBtn("gsConnect", GS_WORK === "/api/sheet/connect" ? "Connecting…" : "Connect", "", d.ready ? "" : " disabled") + '</div>'
-    + '<p class="small" style="margin:8px 4px 0">Roster reads the sheet and lists where it and Roster disagree. It writes nothing to the sheet and changes nothing in Roster until you choose.</p>'
-    + '<p class="small" style="margin:6px 4px 0">Anyone who can edit the sheet sees every team\'s names (names only, as in the app).</p>'; }
-
-function gsSheetBlock(d){ var sh = d.sheet, L = sh.last, two = sh.mode === "twoway", diffs = d.diffs || [], iss = d.issues || [], unm = d.unmatched || [];
-  /* status line: paused, failed, running or fine */
-  var st = sh.paused ? '<span class="gs-late">' + esc(sh.paused) + '</span>' : sh.busy ? 'Syncing now…' : !L ? 'Not synced yet' : !L.ok ? '<span class="gs-late">Last sync ' + esc(gsWhen(L.at)) + ' failed' + (L.error ? ': ' + esc(L.error) : '') + '</span>'
-    : 'Last sync ' + esc(gsWhen(L.at)) + ' · ' + esc(gsSum(L));
-  var tabs = sh.tabs || [], body = '<div class="lbl">Connected sheet</div><div class="grp"><div class="row"><div class="m"><div class="t">' + esc(sh.title || "Google Sheet") + '</div>'
-    + '<div class="s">' + (two ? 'Two-way' : 'Compare only') + (two ? ' · every 5 minutes' : '') + '</div><div class="s">' + st + '</div></div>'
-    /* one failed run is tried again in 5 minutes: only a pause is "Stopped" */
-    + (sh.paused ? '<span class="chip c-late">Stopped</span>' : L && !L.ok ? '<span class="chip c-warn">Last sync failed</span>' : two ? '<span class="chip c-ok">Two-way</span>' : '<span class="chip c-acc">Compare</span>') + '</div></div>';
-  body += '<p class="small" style="margin:6px 4px 0">Found: ' + esc(tabs.map(function(t){ return t.name; }).join(", ") || "none") + '.'
-    + ((sh.notSynced || []).length ? ' Not synced: ' + esc(sh.notSynced.join(", ")) + '.' : '') + '</p>';
-  body += '<div class="gs-two"><a class="btn sec" href="' + esc(sh.url) + '" target="_blank" rel="noopener">Open in Google Sheets ↗</a></div>'
-    + (sh.paused ? '<div class="btns">' + gsBtn("gsResume", "Start syncing again", "soft") + '</div>' : '')
-    /* a paused sheet is skipped, so Sync now would do nothing: Start syncing again is the one button */
-    + (sh.paused ? '' : '<div class="btns">' + gsBtn("gsSync", GS_WORK === "/api/sheet/sync" || sh.busy ? "Syncing…" : two ? "Sync now" : "Compare now", "", sh.busy ? " disabled" : "") + '</div>');
-  /* a sync running on the server: look again shortly, so the screen shows how it went */
-  if (sh.busy && !gsSoon) gsSoon = setTimeout(function(){ gsSoon = null; var t = waTop(); if (t && /^sheet/.test(t.s)) gsRefresh(); }, 5000);
-  /* the mode switch */
-  body += '<div class="lbl">How</div><div class="pick"><button data-a="gsMode" data-v="compare" aria-pressed="' + !two + '">Compare only</button><button data-a="gsMode" data-v="twoway" aria-pressed="' + two + '">Two-way</button></div>'
-    + '<p class="small" style="margin:6px 4px 0">' + (two ? 'Sheet edits come into Roster as drafts every 5 minutes. Roster\'s changes go into the sheet. If both changed a spot, Roster\'s change is kept. A new spot where the sheet and Roster have different names waits under Differences.'
-      : 'Roster reads the sheet and writes nothing. Settle each difference below, then turn on two-way.') + '</p>';
-  /* a big change waits for a yes */
-  if (d.held) body += '<div class="warnbox mt" style="display:block"><div>' + esc(d.held.text || ("Big change from the sheet (" + d.held.n + " cells). Check it.")) + '</div>'
-    + '<div class="gs-two">' + gsBtn("push", "Check it", "sm sec", ' data-s="sheetLook"') + '</div></div>';
-  /* the lists, each on its own screen */
-  var nLook = iss.length + unm.length + (d.held ? 1 : 0), noDiff = gsNoDiff(sh);
-  body += '<div class="lbl">To check</div><div class="grp">'
-    + gsRow("Differences", diffs.length ? gsN(diffs.length, "spot") + ' where the sheet and Roster disagree' : noDiff, "sheetDiffs", diffs.length)
-    + gsRow("Needs a look", nLook ? [iss.length ? gsN(iss.length, "spot") : "", unm.length ? gsN(unm.length, "row or date", "rows or dates") + " not matched" : "", d.held ? "a big change held" : ""].filter(Boolean).join(", ") : "Nothing", "sheetLook", iss.length + (d.held ? 1 : 0))
-    + gsRow("History", (d.runs || []).length ? "Last " + gsN(d.runs.length, "sync") + ", with undo" : "No syncs yet", "sheetHist", 0)
-    + gsRow("Who can edit", sh.lock ? "Only each team's leaders edit their team's rows" : "Anyone the sheet is shared with", "sheetLock", 0) + '</div>';
-  /* drafts from the sheet wait for Publish */
-  var dr = d.drafts || [];
-  if (dr.length) body += '<div class="lbl">Waiting to publish</div><div class="grp">' + dr.map(function(x){
-      return '<div class="row tap" data-a="openSvc" data-id="' + esc(x.sid) + '"><div class="m"><div class="t">' + esc(gsPlace(x)) + '</div><div class="s">' + esc(gsN(x.n, "change") + " from the sheet") + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div>'
-    /* a draft already holds the new name (as any draft made in the app does): say what that means for volunteers */
-    + '<p class="small" style="margin:6px 4px 0">Nobody is told until someone taps Publish. Until then, a person taken off a spot gets no WhatsApp reminder for it and it leaves their calendar, and an emptied spot shows as open to volunteers.</p>';
-  body += '<div class="btns" style="margin-top:28px"><button class="btn danger" data-a="sheet" data-s="gsDisc">Disconnect the sheet</button></div>';
-  return body; }
-/* "agree" only after a sync in this mode worked: a failed first compare (or a mode just switched) knows nothing yet */
-function gsNoDiff(sh){ var L = sh.last;
-  return !L ? 'Not compared yet.' : !L.ok ? 'Not known: the last sync failed.' : L.mode !== sh.mode ? 'Not compared yet.' : sh.mode === "twoway" ? 'None. Two-way keeps them the same.' : 'None. The sheet and Roster agree.'; }
-function gsRow(t, s, screen, n){ return '<div class="row tap" data-a="push" data-s="' + screen + '"><div class="m"><div class="t">' + esc(t) + '</div><div class="s">' + esc(s) + '</div></div>'
-  + (n ? '<span class="chip c-warn">' + n + '</span>' : '') + '<span class="chev">›</span></div>'; }
-
-A.gsCopy = function(){ var txt = gsOk() ? GSD.saEmail : ""; if (!txt) return; var done = function(){ toast("Address copied. Share the sheet with it as Editor."); };
-  var fall = function(){ var ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0"; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); done(); } catch (e) { toast("Couldn't copy. Press and hold the address to copy it."); } ta.remove(); };
-  try { navigator.clipboard.writeText(txt).then(done, fall); } catch (e) { fall(); } };
-A.gsConnect = function(){ var el = document.getElementById("gsUrl"), url = ((el && el.value) || "").trim();
-  if (!/\/spreadsheets\/d\/[A-Za-z0-9_-]{20,}/.test(url)) { toast("Paste the sheet's link. It starts with https://docs.google.com/spreadsheets/d/"); return; }
-  gsPost("/api/sheet/connect", { url: url }, "POST", function(x){ var j = x.j || {};
-    if (x.s === 200 && j.ok) toast("Connected to " + (j.title || "the sheet") + ". " + (j.error ? "The first compare failed: " + j.error + " Tap Compare now." : (j.diffs ? gsN(j.diffs, "difference") + " to settle." : "No differences.") + " Nothing written yet."));
-    else toast(gsErrText(x, "Couldn't connect. Try again.")); }); };
-function gsSyncDone(x){ var j = x.j || {};
-  if (x.s === 200 && j.ok) toast("Synced. " + gsSum(j) + ".");
-  else toast(gsErrText(x, "Couldn't sync. Try again.")); }
-A.gsSync = function(){ gsPost("/api/sheet/sync", {}, "POST", gsSyncDone); };
-A.gsResume = function(){ gsPost("/api/sheet", { resume: true }, "PUT", function(x){ toast(x.s === 200 && x.j && x.j.ok ? "Syncing again." : gsErrText(x)); }); };
-A.gsMode = function(d){ var sh = gsSheet(); if (!sh || sh.mode === d.v) return;
-  /* the count comes fresh from the screen's copy, not from an earlier refusal */
-  if (d.v === "twoway") { GS_LEFT = null; S.sheet = { s: "gsTwoway" }; render.same = true; render(); return; }
-  gsPost("/api/sheet", { mode: "compare" }, "PUT", function(x){ toast(x.s === 200 && x.j && x.j.ok ? "Compare only. Roster writes nothing to the sheet now." : gsErrText(x)); }); };
-/* two-way: a yes first; with differences left, the yes says Roster's value goes over them */
-var GS_LEFT = null;
-/* how many of these differences put an empty cell over a name in the sheet */
-function gsEmpties(list){ return list.filter(function(x){ return !x.app && x.sheet; }).length; }
-function gsEmptyLine(k){ return k ? '<p class="s gs-late">' + esc((k === 1 ? "1 of them empties a name" : k + " of them empty a name") + " in the sheet, where Roster's spot is open.") + '</p>' : ''; }
-SHEETS.gsTwoway = function(){ var n = GS_LEFT != null ? GS_LEFT : gsOk() ? (GSD.diffs || []).length : 0, k = GS_LEFT != null || !gsOk() ? 0 : gsEmpties(GSD.diffs || []);
-  return '<h4>Turn on two-way?</h4><p class="s">Edits in the sheet come into Roster as drafts every 5 minutes. Nobody is told until someone taps Publish. Roster\'s changes are written into the sheet.</p>'
-    + '<p class="s">Before Roster first writes to a tab, it saves a hidden copy of that tab in the sheet.</p>'
-    + (n ? '<p class="s gs-warn">' + esc(gsN(n, "difference") + (n === 1 ? " isn't" : " aren't") + " settled. Roster's name goes into the sheet for " + (n === 1 ? "it" : "each") + ".") + '</p>' + gsEmptyLine(k)
-      + '<div class="btns"><button class="btn' + (k ? ' danger' : '') + '" data-a="gsTwowayGo" data-v="1">Roster wins, turn on</button><button class="btn sec" data-a="gsTwowayLook">Settle them first</button></div>'
-      : '<div class="btns"><button class="btn" data-a="gsTwowayGo">Turn on two-way</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'); };
-A.gsTwowayLook = function(){ GS_LEFT = null; S.sheet = null; push("sheetDiffs"); };
-A.gsTwowayGo = function(d){ var body = { mode: "twoway", confirm: true }; if (d.v) body.rosterWinsRest = true;
-  S.sheet = null; render.same = true; render();
-  gsPost("/api/sheet", body, "PUT", function(x){ var j = x.j || {};
-    if (x.s === 200 && j.ok) { GS_LEFT = null; toast("Two-way is on." + (j.wrote ? " Roster wrote " + gsN(j.wrote, "name") + " into the sheet." : "")); return; }
-    /* differences arrived since the screen was drawn: ask again with the real count */
-    if (x.s === 409 && j.diffs) { GS_LEFT = j.diffs; S.sheet = { s: "gsTwoway" }; render.same = true; render(); return; }
-    toast(gsErrText(x)); }); };
-SHEETS.gsDisc = function(){ var sh = gsSheet(); if (!sh) return '';
-  return '<h4>Disconnect ' + esc(sh.title || "the sheet") + '?</h4><p class="s">Roster stops reading and writing it. The sheet stays in Google Drive as it is. To stop Roster for good, also remove Roster\'s address from Share in the sheet.</p>'
-    + '<div class="btns"><button class="btn danger" data-a="gsDiscGo">Disconnect</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
-A.gsDiscGo = function(){ S.sheet = null; render.same = true; render();
-  gsPost("/api/sheet/disconnect", {}, "POST", function(x){ toast(x.s === 200 && x.j && x.j.ok ? "Disconnected. The sheet is left as it is." : gsErrText(x)); }); };
-
-/* ---- differences (compare only): one spot each, sheet or Roster ---- */
-function gsByDate(list){ var by = {}, order = [];
-  list.forEach(function(x){ var k = (x.date || "") + "|" + (x.svcName || x.svc || x.tab); if (!by[k]) { by[k] = []; order.push(k); } by[k].push(x); });
-  order.sort(); return order.map(function(k){ return { head: gsPlace(by[k][0]), items: by[k] }; }); }
-SCREENS.sheetDiffs = function(){ loadGs(); var wait = gsLoading("Differences"); if (wait) return wait;
-  var list = GSD.diffs || [], sh = GSD.sheet, body = "";
-  if (!sh) return { head: header("Differences"), body: '<div class="empty">No sheet is connected.</div>' };
-  if (!list.length) return { head: header("Differences"), body: '<div class="empty">' + (!/^None/.test(gsNoDiff(sh)) ? gsNoDiff(sh) : sh.mode === "twoway" ? 'None. In two-way, clashes show under Needs a look.' : 'None. The sheet and Roster agree on every date from today on.') + '</div>' };
-  var nSheet = list.filter(function(x){ return x.canUseSheet; }).length;
-  var body = '<p class="small" style="margin:0 4px 10px">Use sheet: the sheet\'s name comes into Roster as a draft. Nobody is told until Publish. Use Roster: Roster\'s name is written into that cell of the sheet.</p>'
-    + '<div class="gs-two" style="margin-bottom:6px"><button class="btn sm sec" data-a="sheet" data-s="gsAll" data-id="roster"' + (GS_WORK ? ' disabled' : '') + '>Use Roster for all</button>'
-    + '<button class="btn sm sec" data-a="sheet" data-s="gsAll" data-id="sheet"' + (GS_WORK || !nSheet ? ' disabled' : '') + '>Use sheet for all</button></div>';
-  gsByDate(list).forEach(function(g){ body += '<div class="lbl">' + esc(g.head) + '</div>' + g.items.map(gsDiffCard).join(""); });
-  return { head: header("Differences (" + list.length + ")"), body: body }; };
-function gsDiffCard(x){ var k = esc(x.key);
-  return '<div class="gs-card"><div class="t" style="font:600 16px/21px var(--font)">' + esc(gsSpot(x)) + '</div>'
-    + '<div class="gs-vs">Sheet: ' + gsVal(x.sheet) + ' · Roster: ' + gsVal(x.app) + '</div>'
-    + (x.why ? '<div class="small gs-late" style="margin-top:2px">' + esc(x.why) + '</div>' : '') + (x.warn ? '<div class="small gs-warn" style="margin-top:2px">' + esc(x.warn) + '</div>' : '')
-    + '<div class="gs-cell" style="margin-top:2px">' + esc(x.tab + " " + x.cell) + '</div>'
-    + '<div class="gs-two"><button class="btn sm soft" data-a="gsUse" data-id="' + k + '" data-v="sheet"' + (x.canUseSheet && !GS_WORK ? '' : ' disabled') + '>Use sheet</button>'
-    + '<button class="btn sm sec" data-a="gsUse" data-id="' + k + '" data-v="roster"' + (GS_WORK ? ' disabled' : '') + '>Use Roster</button></div></div>'; }
-function gsResolved(x){ var j = x.j || {};
-  if (x.s !== 200 || !j.ok) { toast(gsErrText(x)); return; }
-  var p = []; if (j.imported) p.push(j.imported + " brought into Roster as " + (j.imported === 1 ? "a draft" : "drafts")); if (j.wrote) p.push(j.wrote + " written to the sheet");
-  var bad = (j.refused || []).concat(j.skipped || []);
-  toast((p.length ? p.join(", ") + "." : "Nothing changed.") + (bad.length ? " " + (bad.length === 1 ? bad[0].why : bad.length + " left: " + bad[0].why) : "")); }
-A.gsUse = function(d){ gsPost("/api/sheet/resolve", { key: d.id, use: d.v }, "POST", gsResolved); };
-SHEETS.gsAll = function(o){ var list = gsOk() ? GSD.diffs || [] : [], n = o.id === "sheet" ? list.filter(function(x){ return x.canUseSheet; }).length : list.length; if (!n) return '';
-  var left = list.length - n;
-  return o.id === "sheet"
-    ? '<h4>Use the sheet for ' + gsN(n, "spot") + '?</h4><p class="s">The sheet\'s names come into Roster as drafts. Nobody is told until someone taps Publish.' + (left ? ' ' + gsN(left, "spot") + ' can\'t be brought in and stay listed.' : '') + '</p>'
-      + '<div class="btns"><button class="btn" data-a="gsAllGo" data-v="sheet">Use sheet for ' + n + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'
-    : '<h4>Use Roster for ' + gsN(n, "spot") + '?</h4><p class="s">Roster\'s names are written into those cells of the sheet. What the sheet had there is replaced. Google\'s File > Version history keeps the old values.</p>' + gsEmptyLine(gsEmpties(list))
-      + '<div class="btns"><button class="btn' + (gsEmpties(list) ? ' danger' : '') + '" data-a="gsAllGo" data-v="roster">Use Roster for ' + n + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
-A.gsAllGo = function(d){ S.sheet = null; render.same = true; render(); gsPost("/api/sheet/resolve", { all: d.v, confirm: true }, "POST", gsResolved); };
-
-/* ---- needs a look: clashes, names not brought in, a big change held, rows and dates Roster can't match ---- */
-SCREENS.sheetLook = function(){ loadGs(); var wait = gsLoading("Needs a look"); if (wait) return wait;
-  var iss = GSD.issues || [], unm = GSD.unmatched || [], held = GSD.held, body = "";
-  if (!GSD.sheet) return { head: header("Needs a look"), body: '<div class="empty">No sheet is connected.</div>' };
-  if (!iss.length && !unm.length && !held) return { head: header("Needs a look"), body: '<div class="empty">Nothing needs a look.</div>' };
-  if (held) { body += '<div class="lbl" style="margin-top:0">Held back</div><div class="gs-card"><div class="t" style="font:600 16px/21px var(--font)">' + esc(held.text || "Big change from the sheet. Check it.") + '</div>'
-      + '<p class="small" style="margin:4px 0 0">Roster brought none of it in. Bring it in as drafts, or put Roster\'s names back in the sheet.</p>'
-      + '<div class="gs-two">' + gsBtn("sheet", "Bring in", "sm soft", ' data-s="gsHeld" data-id="bring"') + gsBtn("sheet", "Ignore", "sm sec", ' data-s="gsHeld" data-id="ignore"') + '</div></div>';
-    var hc = held.cells || [];
-    if (hc.length) body += '<div class="grp mt">' + hc.slice(0, 60).map(function(c){ return '<div class="row"><div class="m"><div class="t">' + esc(gsSpot(c)) + '</div><div class="s">' + esc(gsPlace(c)) + '</div>'
-        + '<div class="gs-vs" style="font-size:14px">Sheet: ' + gsVal(c.sheet) + ' · Roster: ' + gsVal(c.app) + '</div></div></div>'; }).join("") + '</div>'
-      + (hc.length > 60 ? '<p class="small" style="margin:6px 4px 0">And ' + (hc.length - 60) + ' more.</p>' : ''); }
-  if (iss.length) body += '<div class="lbl"' + (held ? '' : ' style="margin-top:0"') + '>Spots (' + iss.length + ')</div>' + iss.map(function(x){ var k = esc(x.key);
-      return '<div class="gs-card"><div class="small" style="color:var(--ink)">' + esc(gsPlace(x)) + '</div><div class="t" style="font:600 16px/21px var(--font)">' + esc(gsSpot(x)) + '</div>'
-        + '<div class="small' + (x.kind === "warn" ? ' gs-warn' : x.kind === "refused" ? ' gs-late' : '') + '" style="margin-top:2px">' + esc(x.text || "") + '</div>'
-        + '<div class="gs-cell" style="margin-top:2px">' + esc(x.tab + " " + x.cell) + (x.at ? ' · ' + esc(gsWhen(x.at)) : '') + '</div>'
-        + '<div class="gs-two">' + (x.canUseSheet ? '<button class="btn sm soft" data-a="gsIssue" data-id="' + k + '" data-v="useSheet"' + (GS_WORK ? ' disabled' : '') + '>Use sheet value</button>' : '')
-        + '<button class="btn sm sec" data-a="gsIssue" data-id="' + k + '" data-v="dismiss"' + (GS_WORK ? ' disabled' : '') + '>OK</button></div></div>'; }).join("");
-  if (unm.length) { var by = {}, order = [];
-    unm.forEach(function(u){ if (!by[u.tab]) { by[u.tab] = []; order.push(u.tab); } by[u.tab].push(u); });
-    body += '<div class="lbl">Not matched</div><p class="small" style="margin:-4px 4px 8px">Roster reads these from the sheet but can\'t match them, so they\'re left alone. Fix the name in the sheet, or add it in Roster.</p>'
-      + order.map(function(t){ return '<div class="lbl sm">' + esc(t) + '</div><div class="grp">' + by[t].map(function(u){ return '<div class="row"><div class="m"><div class="s" style="color:var(--ink)">' + esc(u.text) + '</div></div></div>'; }).join("") + '</div>'; }).join(""); }
-  return { head: header("Needs a look"), body: body }; };
-A.gsIssue = function(d){ gsPost("/api/sheet/issue", { key: d.id, action: d.v }, "POST", function(x){ var j = x.j || {};
-  if (x.s !== 200 || !j.ok) { toast(gsErrText(x)); return; }
-  toast(j.result === "applied" ? "Brought into Roster as a draft." : j.result === "refused" ? (j.why || "Couldn't bring that in.") : "Done."); }); };
-SHEETS.gsHeld = function(o){ var h = gsOk() && GSD.held; if (!h) return '';
-  return o.id === "bring"
-    ? '<h4>Bring in ' + gsN(h.n, "change") + '?</h4><p class="s">They come into Roster as drafts. Nobody is told until someone taps Publish. Each sync can be undone in History.</p><div class="btns"><button class="btn" data-a="gsHeldGo" data-v="bring">Bring in</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'
-    : '<h4>Ignore ' + gsN(h.n, "change") + '?</h4><p class="s">Roster writes its own names back over those cells in the sheet. Google\'s File > Version history keeps what was there.</p><div class="btns"><button class="btn danger" data-a="gsHeldGo" data-v="ignore">Put Roster\'s names back</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
-A.gsHeldGo = function(d){ S.sheet = null; render.same = true; render();
-  gsPost("/api/sheet/held", { action: d.v }, "POST", function(x){ var j = x.j || {};
-    toast(x.s === 200 && j.ok ? (d.v === "bring" ? "Brought in " + (j.imported || 0) + " as drafts." : "Put back " + (j.wrote || 0) + " in the sheet.") + (j.held ? " " + j.held + " more changed since: held to check." : "") : gsErrText(x)); }); };
-
-/* ---- history: each sync, with undo, and the last cell changes ---- */
-var GS_RES = { applied: ["Brought in", "c-ok"], warn: ["Brought in, check it", "c-warn"], refused: ["Not brought in", "c-late"], conflict: ["Roster kept its name", "c-warn"],
-  written: ["Written to sheet", "c-acc"], undone: ["Undone", "c-mut"], held: ["Held back", "c-warn"], ignored: ["Ignored", "c-mut"] };
-SCREENS.sheetHist = function(){ loadGs(); var wait = gsLoading("History"); if (wait) return wait;
-  var runs = GSD.runs || [], log = GSD.log || [], body = "";
-  if (!runs.length && !log.length) return { head: header("History"), body: '<div class="empty">No syncs yet.</div>' };
-  body += '<div class="lbl" style="margin-top:0">Syncs</div><div class="grp">' + runs.map(function(r){ var by = r.by || "";
-      var right = r.undone ? '<span class="chip c-mut">Undone</span>' : r.canUndo ? '<button class="btn sm sec" data-a="sheet" data-s="gsUndo" data-id="' + esc(r.run) + '"' + (GS_WORK ? ' disabled' : '') + '>Undo</button>' : '';
-      return '<div class="row"><div class="m"><div class="t">' + esc(waWhen(r.at)) + '</div><div class="s">' + esc([by, r.mode === "twoway" ? "Two-way" : "Compare only"].filter(Boolean).join(" · ")) + '</div>'
-        + '<div class="s' + (r.error ? ' gs-late' : '') + '">' + esc(r.error ? "Failed: " + r.error : gsSum(r)) + '</div>'
-        + (r.undone ? '<div class="s">Undone by ' + esc(r.undone.by || "an admin") + ' ' + esc(gsWhen(r.undone.at)) + (r.undone.skipped ? ', ' + r.undone.skipped + ' left alone' : '') + '</div>' : '') + '</div>' + right + '</div>'; }).join("")
-    + (runs.length ? '' : '<div class="row"><div class="m"><div class="s">No syncs yet.</div></div></div>') + '</div>'
-    + '<p class="small" style="margin:6px 4px 0">Undo puts back what a sync brought into Roster. Spots changed since in Roster are left alone.</p>';
-  if (log.length) body += '<div class="lbl">Cell changes</div><div class="grp">' + log.map(function(l){ var r = GS_RES[l.result] || [l.result || "", "c-mut"];
-      /* an undo has no one cell: its words, its time and the chip */
-      if (l.result === "undone") return '<div class="row"><div class="m"><div class="t">' + esc(l.label || "Undo") + '</div><div class="gs-cell">' + esc(waWhen(l.at)) + '</div></div><span class="chip ' + r[1] + '">' + esc(r[0]) + '</span></div>';
-      return '<div class="row"><div class="m"><div class="t">' + esc(gsSpot(l)) + '</div><div class="s">' + esc(gsPlace(l)) + '</div>'
-        + '<div class="s">' + (l.dir === "out" ? 'Roster to sheet: ' : 'Sheet to Roster: ') + gsVal(l.was) + ' → ' + gsVal(l.now) + '</div>'
-        + '<div class="gs-cell">' + esc(l.tab + " " + l.cell + " · " + waWhen(l.at)) + '</div></div><span class="chip ' + r[1] + '">' + esc(r[0]) + '</span></div>'; }).join("") + '</div>';
-  return { head: header("History"), body: body }; };
-SHEETS.gsUndo = function(o){ var r = gsOk() && (GSD.runs || []).filter(function(x){ return x.run === o.id; })[0]; if (!r || !r.canUndo || r.undone) return '';
-  var n = r.imported || 0;
-  var two = (gsSheet() || {}).mode === "twoway";
-  return '<h4>Undo ' + (n ? 'the ' + gsN(n, "change") : 'this sync') + '?</h4><p class="s">Roster puts back the names from before ' + esc(waWhen(r.at)) + '. Spots changed since in Roster are left alone. What is put back is a draft until Publish. '
-    + (two ? 'Roster writes it into the sheet now.' : 'Compare only writes nothing, so it then shows as a difference.') + '</p>'
-    + '<div class="btns"><button class="btn" data-a="gsUndoGo" data-id="' + esc(r.run) + '">Undo</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
-A.gsUndoGo = function(d){ S.sheet = null; render.same = true; render();
-  gsPost("/api/sheet/undo", { run: d.id }, "POST", function(x){ var j = x.j || {};
-    if (x.s !== 200 || !j.ok) { toast(gsErrText(x)); return; }
-    var sk = (j.skipped || []).length; toast("Undone " + (j.restored || 0) + "." + (sk ? " " + sk + " changed since, left alone." : "")); }); };
-
-/* ---- who can edit: the leader lock, and each team's editors ---- */
-SCREENS.sheetLock = function(){ loadGs(); var wait = gsLoading("Who can edit"); if (wait) return wait;
-  var sh = GSD.sheet, ed = GSD.editors || {}, teams = ed.teams || [];
-  if (!sh) return { head: header("Who can edit"), body: '<div class="empty">No sheet is connected.</div>' };
-  var two = sh.mode === "twoway";
-  var body = '<div class="grp"><label class="row tap"><div class="m"><div class="t">Only team leaders edit their rows</div><div class="s">' + (sh.lock ? 'On' : 'Off') + ' · each team\'s rows, from today on</div></div>'
-    + '<input type="checkbox" class="tog" data-a="gsLock"' + (sh.lock ? ' checked' : '') + (GS_WORK ? ' disabled' : '') + '></label></div>'
-    + '<p class="small" style="margin:6px 4px 0">When on, Roster protects each team\'s rows in the sheet. Only Roster, the admins and that team\'s leaders can change them. '
-    + (two ? 'It applies at the next sync.' : 'It applies once two-way is on: compare only writes nothing to the sheet.') + '</p>'
-    + '<p class="small" style="margin:6px 4px 0">The sheet\'s owner can always edit everything (a Google rule). Everyone the sheet is shared with sees every team\'s names.</p>';
-  body += '<div class="lbl">Always can edit</div><div class="grp"><div class="row"><div class="m"><div class="t">Roster</div><div class="gs-mail">' + esc(ed.saEmail || GSD.saEmail || "") + '</div></div></div>'
-    + '<div class="row"><div class="m"><div class="t">Admins</div>' + ((ed.admins || []).length ? ed.admins.map(function(e){ return '<div class="gs-mail">' + esc(e) + '</div>'; }).join("") : '<div class="s">No admin emails.</div>') + '</div></div></div>';
-  if (teams.length) body += '<div class="lbl">Each team</div><div class="grp">' + teams.map(function(t){ var em = t.emails || [], no = t.noEmail || [];
-      return '<div class="row"><div class="m"><div class="t">' + esc(t.team) + '</div><div class="s">' + esc((t.leaders || []).length ? "Leaders: " + t.leaders.join(", ") : "No leader set in Roster") + '</div>'
-        + em.map(function(e){ return '<div class="gs-mail">' + esc(e) + '</div>'; }).join("")
-        + (no.length ? '<div class="s gs-warn">' + esc(no.join(", ") + (no.length === 1 ? " has" : " have") + " no email in Roster, so can't edit.") + '</div>' : '') + '</div></div>'; }).join("") + '</div>'
-    + '<p class="small" style="margin:6px 4px 0">Add a leader\'s Google email in Team, on their page.</p>';
-  return { head: header("Who can edit"), body: body }; };
-A.gsLock = function(d, el){ var on = !!el.checked;
-  gsPost("/api/sheet", { lock: on }, "PUT", function(x){ var j = x.j || {};
-    if (x.s === 200 && j.ok) toast(on ? "Leaders only. " + ((gsSheet() || {}).mode === "twoway" ? "Applies at the next sync." : "Applies once two-way is on.") : "Anyone the sheet is shared with can edit again.");
-    else { el.checked = !on; toast(gsErrText(x)); } }); };
-
-/* More: the row for admins; a link to the sheet for team leaders */
-var baseAdminMore31 = SCREENS["admin:more"];
-SCREENS["admin:more"] = function(o){ var r = baseAdminMore31(o); if (!r || !r.body) return r;
-  if (isAdmin() && !scoped()) { GSD = null; /* the next look is fresh */
-    /* under WhatsApp reminders, whatever that row's words are now */
-    r.body = r.body.replace(/<div class="row tap" data-a="push" data-s="waAdmin"[\s\S]*?<span class="chev">›<\/span><\/div>/, function(wa){ return wa + row("Google Sheet", "Keep the HCC Roster sheet in step", "push", "sheetAdmin"); }); return r; }
-  if (!scoped()) return r;
-  loadGsLink(); if (!GS_LINK || !GS_LINK.url) return r;
-  var link = '<a class="row tap" href="' + esc(GS_LINK.url) + '" target="_blank" rel="noopener"><div class="m"><div class="t">Open the roster sheet</div><div class="s">' + esc(GS_LINK.title || "Google Sheet") + ' · on a laptop</div></div><span class="chev">↗</span></a>';
-  r.body = r.body.replace('<div class="lbl">Planning</div><div class="grp">', '<div class="lbl">Planning</div><div class="grp">' + link); return r; };
-function loadGsLink(){ if (GS_LINK || gsLinkBusy) return; gsLinkBusy = true;
-  fetch("/api/sheet/link", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : { url: "" }; }, function(){ return null; })
-    /* a failed look is tried again on the next visit; "no sheet" is remembered until the page reloads */
-    .then(function(j){ gsLinkBusy = false; if (!j) return; GS_LINK = { url: /^https:\/\/docs\.google\.com\//.test(j.url || "") ? j.url : "", title: j.title || "" };
-      if (GS_LINK.url) { render.same = true; render(); } }); }
+/* A disabled button looks faded (Add phone numbers' Save, for one). This came with the Google Sheet screens, which
+   were removed on Dec 2 with the sync itself ("Remove the google sheet connection to the app"). */
+var btnOffCss = document.createElement("style");
+btnOffCss.textContent = '.btn[disabled]{opacity:.4;cursor:default}';
+document.head.appendChild(btnOffCss);
 
 /* ---------- Grid: the roster like the old Google Sheet, on a laptop (Dec 1) ----------
    Owner: "can you create a view for the laptop that saves to the same DB as the app itself. Make the laptop view easy
@@ -4439,7 +4109,7 @@ function gridTable(){ var h = '<colgroup><col style="width:150px"><col style="wi
   h += '<thead><tr><th class="gk1">Team</th><th class="gk2">Role</th>' + GI.cols.map(function(_, j){ return gridTh(j); }).join("") + '</tr></thead><tbody>';
   GI.rows.forEach(function(rw, i){ var t = '';
     for (var j = 0; j < GI.cols.length; j++) t += gridTd(i, j);
-    h += '<tr class="' + (rw.first ? 'gtop' : '') + (rw.can ? '' : ' gro') + '"><td class="gk1" title="' + esc(rw.team) + '">' + (rw.first ? esc(rw.team) : '') + '</td><td class="gk2" title="' + esc(rw.label + (rw.can ? '' : ' · ' + rw.team + ' leaders change this row')) + '">' + esc(rw.label) + '</td>' + t + '</tr>'; });
+    h += '<tr class="' + (rw.first ? 'gtop' : '') + (rw.can ? '' : ' gro') + '"><td class="gk1" title="' + esc(rw.team) + '">' + gridTeamCell(rw, i) + '</td><td class="gk2" title="' + esc(rw.label + (rw.can ? '' : ' · ' + rw.team + ' leaders change this row')) + '">' + esc(rw.label) + '</td>' + t + '</tr>'; });
   return h + '</tbody>'; }
 /* services to publish in the grid's weeks, every tab: drafts with changes, or never published */
 function gridPubList(){ var sc = gridScope(), start = GRID.start || TODAY, end = isoAdd(start, GRID.weeks * 7 - 1), dirty = {};
@@ -4770,6 +4440,135 @@ var basePatchNavGrid = patchNav;
 patchNav = function(){ var g = document.querySelector("#app .ghd");
   if (g) { if (canBack() && !g.querySelector('[data-a="back"]')) g.insertAdjacentHTML("afterbegin", NAV_BACK); return; }
   return basePatchNavGrid(); };
+
+/* ---------- Add a spot from a service (Dec 2) ----------
+   Owner: "on laptop and mobile, give the option to add more positions to a service". Each team inside a service has
+   "+ Add spot": phone Schedule, laptop Schedule and the Grid (where the sheet also asks which date). Pick one of the
+   team's positions or type a new one, then how often: "Just this service" puts one open spot on this service only;
+   "Every <service>" (admins) adds the position in Services and roles, so every upcoming service of that kind gets an
+   open spot (the same as More > Services and roles). Team leaders add spots to their own teams, one service at a time
+   (the server keeps a leader's new spot only on their own teams). An open spot's sheet has "Remove this spot": that
+   spot goes from this service only, never a filled one, and never one someone has asked about. */
+(function(){ var st = document.createElement("style"); st.textContent =
+  '.spadd .t{color:var(--accent);font-weight:600}'
+  + '.sprm{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px}.sprm .s{margin:0}'
+  + '.sheet button.spdel{border:0;background:none;padding:6px 0;margin:0;color:var(--late);font:600 14px/20px var(--font);cursor:pointer}.sheet button.spdel:hover{text-decoration:underline}'
+  + '.sperr{color:var(--late);font:500 14px/20px var(--font);margin:10px 0 0}'
+  + '#app:has(#spNew) .toast{top:12px;bottom:auto}'
+  + '.gt td.gk1:has(.gadd.one){padding-right:34px}'
+  + '.gt td.gk1 .gadd{display:inline-block;border:0;background:none;padding:0;margin:0;color:var(--accent);font:600 12px/16px var(--font);cursor:pointer;vertical-align:baseline}'
+  + '.gt td.gk1 .gadd:hover{text-decoration:underline}.gt td.gk1 .gadd::before{content:"+ Add spot"}'
+  + '.gt td.gk1 .gadd.one{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:20px;height:20px;border-radius:5px;border:1px solid #D9D9DF;background:#fff;text-align:center;line-height:18px}.gt td.gk1 .gadd.one::before{content:"+"}'
+  + '.gt td.gk1 .gadd.one:hover{border-color:var(--accent);text-decoration:none}';
+  document.head.appendChild(st); })();
+function spotCan(team){ return !!team && gridCan(team); }
+/* the sheet's id is "<service id>|<team>" (service ids hold "|" too, team names don't) */
+function spotKey(id){ var s = String(id || ""), i = s.lastIndexOf("|"); return i < 0 ? { sid: "", team: s } : { sid: s.slice(0, i), team: s.slice(i + 1) }; }
+function spotSvcName(sv){ return sv ? ((SVC[sv.svc] && SVC[sv.svc].name) || gridSvcName(sv.svc)) : ""; }
+/* the phone Schedule: the last row of each team's spots */
+function spotAddRow(sv, team){ if (!sv || sv.date < TODAY || !spotCan(team)) return '';
+  return '<div class="row tap spadd" data-a="sheet" data-s="addSpot" data-id="' + esc(sv.id + "|" + team) + '"><div class="m"><div class="t">+ Add spot</div></div></div>'; }
+/* a team with positions on this kind of service but no spot left on this one still shows on phone and laptop Schedule,
+   with "+ Add spot", so removing its last spot can be undone there (the Grid keeps its rows anyway) */
+function spotEmptyTeam(sv, team){ return !!sv && sv.date >= TODAY && spotCan(team) && !!((ROLES[team] || {})[sv.svc] || []).length; }
+/* the Grid: the team's name on its first row; "+ Add spot" on its second, or a "+" beside the name if it has one row
+   (the words are drawn by CSS, so the cell's text stays the team's name) */
+function gridTeamCell(rw, i){ var nx = GI && GI.rows[i + 1], one = rw.first && !(nx && nx.team === rw.team && !nx.first), pv = GI && GI.rows[i - 1];
+  var btn = function(c){ return '<button class="gadd' + c + '" data-a="gridAddSpot" data-id="' + esc(rw.team) + '" title="Add a spot to ' + esc(rw.team) + '" aria-label="Add a spot to ' + esc(rw.team) + '"></button>'; };
+  var any = rw.can && spotGridDates().length; /* no button on weeks that are all past */
+  if (rw.first) return esc(rw.team) + (any && one ? btn(" one") : '');
+  return any && pv && pv.first && pv.team === rw.team ? btn("") : ''; }
+/* dates the Grid shows, from today on */
+function spotGridDates(){ return GI ? GI.cols.filter(function(sv){ return sv.date >= TODAY; }) : []; }
+A.gridAddSpot = function(d){ var t = d.id; if (!spotCan(t)) return; gridCancelEdit();
+  var ds = spotGridDates(); if (!ds.length) { toast("No dates from today on in these weeks."); return; }
+  var a = GRID.cur ? gridIdx(GRID.cur) : null, at = a && GI.cols[a.j], sv = at && at.date >= TODAY ? at : ds[0];
+  S.sheet = { s: "addSpot", id: sv.id + "|" + t }; render.same = true; render(); };
+/* the positions offered: the team's positions on this kind of service, then any others already on this service */
+function spotRoles(sv, t){ var out = []; ((ROLES[t] || {})[sv.svc] || []).forEach(function(r){ if (out.indexOf(r) < 0) out.push(r); });
+  (ALLSLOTS || S.slots).forEach(function(x){ if (x && x.sid === sv.id && x.team === t && out.indexOf(x.role) < 0) out.push(x.role); });
+  return out; }
+SHEETS.addSpot = function(o){ var k = spotKey(o.id), t = k.team, grid = gridOn(), sv = svc(k.sid), ds = grid ? spotGridDates() : [];
+  if (!spotCan(t)) return '<h4>Add a spot</h4><p class="s">Only an admin or a leader of ' + esc(t || "this team") + ' can add spots.</p><div class="btns"><button class="btn sec" data-a="closeSheet">OK</button></div>';
+  if (grid && ds.length && (!sv || ds.indexOf(sv) < 0)) sv = ds[0];
+  if (!sv || sv.date < TODAY) return '';
+  var name = spotSvcName(sv), roles = spotRoles(sv, t), h = '<h4>Add a spot to ' + esc(t) + '</h4>';
+  if (grid && ds.length) h += '<p class="s">Pick the date, then the position.</p><label class="fl" for="spDate">Date</label><select class="field" id="spDate">'
+    + ds.map(function(x){ return '<option value="' + esc(x.id) + '"' + (x === sv ? ' selected' : '') + '>' + esc(dShort(x.date) + " · " + spotSvcName(x)) + '</option>'; }).join("") + '</select>';
+  else h += '<p class="s">' + esc(name + " · " + dShort(sv.date)) + '</p>';
+  h += '<label class="fl">Position</label>' + (roles.length ? '<div class="pick" id="spRole">' + roles.map(function(r, i){ return '<button data-a="spotRole" data-v="' + esc(r) + '" aria-pressed="' + (i === 0) + '">' + esc(r) + '</button>'; }).join("") + '</div>' : '')
+    + '<input class="field" id="spNew" placeholder="' + (roles.length ? 'Or type a new position' : 'Type a new position') + '" aria-label="New position" autocomplete="off" maxlength="40"' + (roles.length ? ' style="margin-top:8px"' : '') + '>';
+  /* "Every" only when more than one of this service is still to come (on a one-off date it is the same as "Just this") */
+  if (isAdmin() && upc().filter(function(x){ return x.svc === sv.svc; }).length > 1) h += '<label class="fl">How often</label><div class="pick" id="spHow"><button data-a="pickReason" data-v="one" aria-pressed="true">Just this service</button><button data-a="pickReason" data-v="every" aria-pressed="false">Every ' + esc(name) + '</button></div>';
+  return h + '<p class="sperr" id="spErr" role="alert" hidden></p><div class="btns two"><button class="btn" data-a="addSpot" data-id="' + esc(sv.id + "|" + t) + '">Add</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+/* a position chip: that one, and the "New position" box empties */
+A.spotRole = function(d, el){ el.parentNode.querySelectorAll("button").forEach(function(b){ b.setAttribute("aria-pressed", String(b === el)); });
+  var n = document.getElementById("spNew"); if (n) n.value = ""; spotErr(""); };
+/* a problem with what was picked shows in the sheet, above Add (a message at the bottom covered "How often") */
+function spotErr(t){ var e = document.getElementById("spErr"); if (!e) { if (t) toast(t); return; } e.textContent = t; e.hidden = !t; }
+/* typing a new position un-picks the chips; another date redraws the sheet for that service's positions */
+app.addEventListener("input", function(e){ if (!e.target || e.target.id !== "spNew" || !e.target.value) return; spotErr("");
+  app.querySelectorAll('#spRole button[aria-pressed="true"]').forEach(function(b){ b.setAttribute("aria-pressed", "false"); }); });
+app.addEventListener("change", function(e){ var el = e.target; if (!el || el.id !== "spDate" || !S.sheet || S.sheet.s !== "addSpot") return;
+  S.sheet = { s: "addSpot", id: el.value + "|" + spotKey(S.sheet.id).team }; render.same = true; render();
+  var nd = document.getElementById("spDate"); if (nd) nd.focus(); });
+/* Enter in the "New position" box adds, as the Add button does */
+app.addEventListener("keydown", function(e){ if (e.key !== "Enter" || e.isComposing || !e.target || e.target.id !== "spNew") return;
+  var b = app.querySelector('.sheet [data-a="addSpot"]'); if (!b) return; e.preventDefault(); A.addSpot(b.dataset, b); });
+/* Enter or Space on the Grid's "+ Add spot" opens it (the Grid's own keys took Enter as "type in the picked cell") */
+document.addEventListener("keydown", function(e){ var t = e.target; if ((e.key !== "Enter" && e.key !== " ") || S.sheet || !t || !t.classList || !t.classList.contains("gadd")) return;
+  e.preventDefault(); e.stopImmediatePropagation(); A.gridAddSpot(t.dataset, t); }, true);
+A.addSpot = function(d){ var k = spotKey(d.id), t = k.team, sv = svc(k.sid);
+  if (!sv) { S.sheet = null; render(); return; }
+  if (!spotCan(t)) { toast("Only an admin or a leader of " + t + " can add spots."); return; }
+  if (sv.date < TODAY) { toast("That service has passed."); return; }
+  var nw = ((document.getElementById("spNew") || {}).value || "").trim().replace(/\s+/g, " ").slice(0, 40), ch = app.querySelector('#spRole [aria-pressed="true"]');
+  var r = nw || (ch ? ch.getAttribute("data-v") : "");
+  if (!r) { spotErr("Pick a position or type a new one."); return; }
+  /* "usher" typed for Usher is the same position */
+  withAllTeams(function(){ var same = spotRoles(sv, t).filter(function(x){ return x.toLowerCase() === r.toLowerCase(); })[0]; if (same) r = same; });
+  var how = app.querySelector('#spHow [aria-pressed="true"]'), every = isAdmin() && !!how && how.getAttribute("data-v") === "every";
+  S.sheet = null; if (SPOT_FOC) SPOT_FOC.open = false; /* added: the focus does not go back to "+ Add spot" */
+  if (every) { var n = addPosition(t, sv.svc, r), nm = spotSvcName(sv);
+    toast(r + " added to every " + nm + ": " + n + " open spot" + (n === 1 ? "" : "s") + ". Publish to tell people."); }
+  else { spotOpen(sv.id, t, r); toast(r + " spot added. Publish to tell people."); }
+  render.same = true; render(); };
+/* an open spot's sheet (Schedule, laptop Schedule, Grid): take that one spot off this service */
+function spotRemovable(x){ var sv = x && svc(x.sid); return !!x && !x.person && !!sv && sv.date >= TODAY && spotCan(x.team); }
+var baseFillSpots = SHEETS.fill;
+/* a name picked in the sheet but not saved yet (✓): the spot is not removable then */
+function spotPicked(id){ return !!FILL_PICK && FILL_PICK.id === id && FILL_PICK.p != null && !FILL_PICK.clear && !FILL_PICK.post; }
+/* "Remove this spot" sits on the line under the title (at the bottom it was below every volunteer) */
+SHEETS.fill = function(o){ var h = baseFillSpots(o), x = slot(o.id); if (!h || !spotRemovable(x)) return h;
+  var b = '<button class="spdel" data-a="rmSpot" data-id="' + esc(x.id) + '"' + (spotPicked(x.id) ? ' hidden' : '') + '>Remove this spot</button>';
+  var m = /<p class="s">[^]*?<\/p>/.exec(h.slice(h.indexOf("</h4>") + 5)), at = m ? h.indexOf("</h4>") + 5 + m.index : -1;
+  if (at < 0) return h + '<div class="btns">' + b + '</div>';
+  return h.slice(0, at) + '<div class="sprm">' + m[0] + b + '</div>' + h.slice(at + m[0].length); };
+/* picking a name hides it, without a redraw (the sheet keeps the list as it is) */
+var baseFillShowSpots = fillShow;
+fillShow = function(){ baseFillShowSpots(); var b = app.querySelector(".sheet .spdel"); if (b) b.hidden = spotPicked(b.getAttribute("data-id")); };
+A.rmSpot = function(d){ var x = slot(d.id), sv = x && svc(x.sid);
+  if (!x) { S.sheet = null; render(); return; }
+  if (spotPicked(x.id)) { toast("A name is picked, so this spot can't be removed."); return; }
+  if (!spotCan(x.team)) { toast("Only an admin or a leader of " + x.team + " can remove spots."); return; }
+  if (x.person) { toast("Only an open spot can be removed. Leave it open first."); return; }
+  if (!sv || sv.date < TODAY) { toast("That service has passed."); return; }
+  if ((S.requests || []).some(function(r){ return r && r.slot === x.id && r.state === "pending"; })) { toast("Someone asked about this spot. Answer that request first."); return; }
+  var i = S.slots.indexOf(x); if (i >= 0) S.slots.splice(i, 1);
+  var fl = objOf("flags"); if (x.id in fl) delete fl[x.id];
+  S.sheet = null; toast(x.role + " spot removed from this service."); render.same = true; render(); };
+/* laptop and Grid: the Add spot sheet takes the keyboard when it opens (the picked position, else the box), and Cancel or
+   Esc gives it back to the "+ Add spot" that opened it. Not on a phone, where focusing the box opens the keyboard. */
+var SPOT_FOC = null;
+var baseRenderSpotFoc = render;
+render = function(){ var ae = document.activeElement, isOpen = !!S.sheet && S.sheet.s === "addSpot", was = SPOT_FOC && SPOT_FOC.open;
+  if (isOpen && !was) SPOT_FOC = { open: true, by: ae && ae.dataset && (ae.dataset.a === "gridAddSpot" || ae.dataset.s === "addSpot") ? { a: ae.dataset.a, id: ae.dataset.id } : null };
+  var r = baseRenderSpotFoc.apply(this, arguments);
+  var wide = document.body.classList.contains("wideOn") || document.body.classList.contains("gridOn") || innerWidth >= 900;
+  if (isOpen && !was && wide) { var f = app.querySelector('.sheet #spRole [aria-pressed="true"]') || document.getElementById("spNew"); if (f) f.focus({ preventScroll: true }); }
+  if (!isOpen && SPOT_FOC) { var by = SPOT_FOC.open && SPOT_FOC.by; SPOT_FOC = null;
+    if (by && wide) { var el = app.querySelector('[data-a="' + by.a + '"]' + (by.a === "sheet" ? '[data-s="addSpot"]' : '') + '[data-id="' + CSS.escape(by.id) + '"]'); if (el) el.focus({ preventScroll: true }); } }
+  return r; };
 
 /* ---------- Laptop top bar (Dec 2) ----------
    Owner: "grid needs a tab at the top b/c switching screens make me hit back button". On a wide screen every admin and

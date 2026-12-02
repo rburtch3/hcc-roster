@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./sevenshifts.js";
 import { handleSignOut, handleHandoff } from "./hub.js";
-import { handleRename, handleSheet, sheetOp as runSheetOp, SHEET_CRON } from "./rename.js";
+import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
 import { waContinue, handleWaHook, handleWaAdmin, waHookApply, waCfgPatch, waLoadCfg, waRulePut, waTickRun, waRunMoment, waRetry, waTestSend, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
@@ -35,7 +35,10 @@ export class RosterStore extends DurableObject {
   /** Sets (or, with null, removes) one entry of the object kept at k, in one step so two saves can't undo each other. */
   async patchItem(k, name, v) { const all = (await this.ctx.storage.get(k)) || {}; if (v === null) delete all[name]; else all[name] = v; await this.ctx.storage.put(k, all); }
   /** WhatsApp reminders' heartbeat (every 15 minutes, and after each run): sends whatever is due (src/wa.js waTickRun). */
-  async waTick(now = Date.now()) { return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
+  async waTick(now = Date.now()) {
+    /* once: the removed Google Sheet sync's saved data goes (a failure here never stops the reminders) */
+    try { await dropOldSheetData(this); } catch (e) { console.log("Old sheet data not cleared: " + e.message); }
+    return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
   /** Sends a batch of the Cloud API run in progress. A new run sets the alarm first: if this call is cut off mid-batch,
       the alarm carries on with the rest. */
   async waKick(fresh) { if (fresh) await this.ctx.storage.setAlarm(Date.now() + 60_000); await this.waPump(); }
@@ -59,9 +62,20 @@ export class RosterStore extends DurableObject {
   async waDone(b) { return waDone(this, b); }
   async waSeen(b) { return waSeen(this, b); }
   async waQueueTest(to, text) { return waQueueTest(this, to, text); }
-  /** The Google Sheet sync (src/sheets.js): every action runs here, so a sync's change to the roster is one step against
-      PUT /api/state, and each call has its own budget of outgoing requests. */
-  async sheetOp(op, args) { return runSheetOp(this, this.env, op, args); }
+}
+
+/** The Google Sheet sync was removed on Dec 2 ("Remove the google sheet connection to the app"). These are the keys it
+    kept in the store. dropOldSheetData deletes them (and any other "sheet…" key) once, from the first heartbeat after
+    the deploy; the flag OLD_SHEET_DONE stops it running again. (Not exported: this is the Worker's main module, and
+    Cloudflare refuses to start a Worker whose main module exports a plain string.) */
+const OLD_SHEET_KEYS = ["sheetCfg", "sheetBase", "sheetIssues", "sheetUnmatched", "sheetNotes", "sheetDiffs", "sheetLog", "sheetUndo",
+  "sheetHeld", "sheetRuns", "sheetStatus", "sheetLock", "sheetKeyErr", "gTok"];
+const OLD_SHEET_DONE = "oldSheetCleared";
+export async function dropOldSheetData(store) {
+  if (await store.getItem(OLD_SHEET_DONE)) return false;
+  await store.deleteKeys([...new Set([...OLD_SHEET_KEYS, ...(await store.listKeys("sheet"))])]);
+  await store.putItem(OLD_SHEET_DONE, Date.now());
+  return true;
 }
 
 /**
@@ -114,6 +128,7 @@ export async function handleState(request, store, env) {
     if (!who.lead && !who.me) return json({ ok: false, reason: "signin" }, 401);
     const kept = await guardAvailability(request, store, data, who);
     const held = await guardRoster(request, store, data, who);
+    await keepFeat(store, data);
     delete data.pinHash; // the leader PIN is retired: admins sign in
     const r = await store.put(body.rev, JSON.stringify(data));
     if (!r.ok) return json({ rev: r.rev, data: r.data ? hide(JSON.parse(r.data)) : null }, 409);
@@ -121,6 +136,17 @@ export async function handleState(request, store, env) {
     return json(out);
   }
   return new Response("Method not allowed", { status: 405 });
+}
+
+/**
+ * The Features on/off switches were removed on Dec 2 (owner: "Keep as they are now"). The saved switches (data.feat)
+ * stay exactly as they were: no save can change them, an admin's included. With none saved before, none are kept
+ * (every feature on).
+ */
+export async function keepFeat(store, data) {
+  const { data: oldText } = await store.get();
+  let old = {}; try { old = oldText ? JSON.parse(oldText) || {} : {}; } catch { old = {}; }
+  if (old.feat && typeof old.feat === "object") data.feat = old.feat; else if ("feat" in data) data.feat = {};
 }
 
 /**
@@ -171,11 +197,12 @@ export async function guardRoster(request, store, data, who) {
   const empty = (v) => v === undefined || (v && typeof v === "object" && !Array.isArray(v) && !Object.keys(v).length);
   const putBack = (to, k, from) => { if (empty(from[k]) && empty(to[k])) return; if (k in from) to[k] = from[k]; else delete to[k]; };
   // leader-only set-up, put back quietly
-  for (const k of ["feat", "levels"]) if (!same(old[k], data[k])) putBack(data, k, old);
+  for (const k of ["levels"]) if (!same(old[k], data[k])) putBack(data, k, old); // feat: keepFeat, for everyone
   const nc = data.cfg && typeof data.cfg === "object" ? data.cfg : (data.cfg = {});
   for (const k of new Set([...Object.keys(cfg), ...Object.keys(nc)])) {
     if (same(cfg[k], nc[k])) continue;
-    if ((k === "pool" || k === "roles") && myTeams.size && nc[k] && typeof nc[k] === "object") {
+    // Positions (cfg.roles) are admin set-up since Dec 2: a leader adds a spot to one service, not to every one.
+    if (k === "pool" && myTeams.size && nc[k] && typeof nc[k] === "object") {
       const a = cfg[k] || {}, b = nc[k]; // a team leader changes only their own teams' lists
       for (const t of new Set([...Object.keys(a), ...Object.keys(b)])) if (!myTeams.has(t) && !same(a[t], b[t])) putBack(b, t, a);
       continue;
@@ -214,13 +241,15 @@ export async function guardRoster(request, store, data, who) {
     const o = x && before.get(x.id);
     if (!o) { if (x && myTeams.has(x.team) && sids.has(x.sid)) out.push(x); else held++; continue; }
     before.delete(o.id);
-    if (same(o, x) || myTeams.has(o.team)) { out.push(x); continue; }
+    if (same(o, x) || (myTeams.has(o.team) && myTeams.has(x.team))) { out.push(x); continue; } // a team leader's spot stays on their teams
     const where = o.sid === x.sid && o.team === x.team && o.role === x.role && o.person === x.person;
     const tidy = where && o.status === "pending" && x.status === "confirmed" && same({ ...o, status: 0 }, { ...x, status: 0 });
     if (tidy) out.push(x); else { out.push(o); held++; }
   }
   const at = new Map((old.slots || []).map((x, i) => [x.id, i]));
-  for (const o of before.values()) { if (!myTeams.has(o.team)) { out.splice(Math.min(at.get(o.id), out.length), 0, o); held++; } } // removed serves come back in place
+  // removed serves come back in place; a team leader removes only an open spot on their own teams (Remove this spot),
+  // never one with a name on it
+  for (const o of before.values()) { if (!myTeams.has(o.team) || o.person) { out.splice(Math.min(at.get(o.id), out.length), 0, o); held++; } }
   data.slots = out;
   // requests: a volunteer only asks for cover on their own serve, offers for an open spot,
   // or answers a swap someone asked them for. The leader approves.
@@ -414,13 +443,8 @@ export async function handleCal(request, store) {
 export default {
   /** Cloudflare's timer, every 15 minutes (wrangler.jsonc "triggers"): the WhatsApp reminders' heartbeat sends whatever is
       due at the times set under More > WhatsApp reminders. Any cron string is a heartbeat, so an old one still firing
-      during a deploy is only an extra check (sends are never repeated). The one exception is the Google Sheet sync's own
-      "*\/5" cron: it only syncs the sheet (a separate call, so each has its own budget of outgoing requests). */
+      during a deploy is only an extra check (sends are never repeated). */
   async scheduled(controller, env, ctx) {
-    if (controller.cron === SHEET_CRON) {
-      ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).sheetOp("cron", {}).then((r) => { if (r && !r.ok && r.skipped !== "off") console.log("Sheet sync: " + (r.error || r.skipped)); }, (e) => console.log("Sheet sync: " + e.message)));
-      return;
-    }
     ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).waTick(Date.now()).then((r) => { if (r && r.skippedRun) console.log("WhatsApp reminders not sent: " + r.skippedRun); }));
   },
   async fetch(request, env) {
@@ -445,9 +469,7 @@ export default {
     if (url.pathname === "/hub/teams") return handleHubTeams(request, store());
     if (url.pathname === "/api/vpin" || url.pathname === "/api/unlock") return retired();
     if (url.pathname === "/api/access") { const st = store(); return handleAccess(request, st, (await whoIs(request, st, env)).lead); }
-    if (url.pathname === "/api/hublinks") { const st = store(); return handleAccess(new Request(request.url, { method: request.method, body: request.method === "POST" ? await request.text() : undefined }), st, (await whoIs(request, st, env)).lead); }
     if (url.pathname === "/api/admins") { const st = store(); return handleAdmins(request, st, await whoIs(request, st, env)); }
-    if (url.pathname === "/api/sheet" || url.pathname.startsWith("/api/sheet/")) return handleSheet(request, env, store(), url);
     const routes = { "/api/state": handleState, "/api/contacts": handleContacts, "/api/emergency": handleEmergency, "/api/cal": handleCal };
     if (url.pathname === "/api/rename") return handleRename(request, store(), env);
     if (url.pathname === "/api/profile") return handleProfile(request, store(), env);

@@ -138,7 +138,7 @@ test("someone new asks with their teams; saying yes saves the phone or email the
   assert.deepEqual((await s.getItem("contacts")).Old, { phone: "9000000000", email: "old@x.com" });
 });
 
-test("an admin can say no, and free a name", async () => {
+test("an admin can say no; freeing a name is gone", async () => {
   const s = mem();
   await s.putItem("hubLinks", { a: "Paul", b: "Ana" });
   const c = await signIn(s, { sub: "u-x" });
@@ -146,8 +146,8 @@ test("an admin can say no, and free a name", async () => {
   await auth.handleAccess(new Request("https://x/api/access", { method: "POST", body: JSON.stringify({ id: "u-x", deny: true }) }), s, true);
   assert.deepEqual(await s.getItem("accessReq"), {});
   const r = await auth.handleAccess(new Request("https://x/api/access", { method: "POST", body: JSON.stringify({ name: "Paul", unlink: true }) }), s, true);
-  assert.equal((await r.json()).removed, 1);
-  assert.deepEqual(await s.getItem("hubLinks"), { b: "Ana" });
+  assert.equal(r.status, 404);
+  assert.deepEqual(await s.getItem("hubLinks"), { a: "Paul", b: "Ana" });
 });
 
 test("the church account is the first admin; admins link their own name at once", async () => {

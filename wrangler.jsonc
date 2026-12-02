@@ -6,9 +6,7 @@
   // WhatsApp reminders' heartbeat (src/wa.js waTickRun): every 15 minutes it sends whatever is due at the times set in
   // Roster under More > WhatsApp reminders. UTC quarter hours are India quarter hours (UTC+5:30), and every reminder
   // time is on a quarter hour.
-  // The Google Sheet sync (src/sheets.js) has its own "*/5": it reads the sheet every 5 minutes and doesn't run the
-  // WhatsApp heartbeat (scheduled() in src/worker.js tells them apart by the cron string).
-  "triggers": { "crons": ["*/15 * * * *", "*/5 * * * *"] },
+  "triggers": { "crons": ["*/15 * * * *"] },
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "ROSTER", "class_name": "RosterStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RosterStore"] }]

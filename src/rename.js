@@ -1,8 +1,5 @@
 // Renaming a person (Nov 17): an admin changes a name, and every place the roster keeps it follows.
 import { whoIs } from "./auth.js";
-import { SHEET_NAMED_ITEMS } from "./sheets.js";
-// worker.js reaches the Google Sheet sync through here: the tests load worker.js with a fixed list of its imports.
-export { handleSheet, sheetOp, SHEET_CRON } from "./sheets.js";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
@@ -44,8 +41,7 @@ export async function handleRename(request, store, env) {
   if (names.has(to)) return json({ ok: false, error: to + " is already on the roster." }, 409);
   const r = await store.put(rev, JSON.stringify(renameDeep(data, from, to)));
   if (!r.ok) return json({ ok: false, error: "Someone saved at the same moment. Try again." }, 409);
-  // the Google Sheet sync's history, undo and issues too, so Undo still finds a renamed person's spots (sheet critique 20)
-  for (const k of [...NAMED_ITEMS, ...SHEET_NAMED_ITEMS]) { const v = await store.getItem(k); if (v) await store.putItem(k, renameDeep(v, from, to)); }
+  for (const k of NAMED_ITEMS) { const v = await store.getItem(k); if (v) await store.putItem(k, renameDeep(v, from, to)); }
   // The rename sheet can also save the phone and email in the same step.
   const c = b.contact;
   if (c && typeof c === "object") {
