@@ -11,7 +11,7 @@
    Owner: "build new views for the laptop that are diff than the mobile view". On a laptop, More > Team is a table of
    everyone (teams, phone and email for admins, last and next serve, time away, status) with a search box, a team and a
    status filter and sortable columns. A row opens the person on the right: the phone's own person page, so Edit
-   details, Edit teams, Invite, Shout-out, Level and Free this name do exactly what they do on a phone. A switch at the
+   details, Edit teams, Invite, Shout-out and Level do exactly what they do on a phone. A switch at the
    top moves between People, Teams (admins: each team with its leader, people and positions) and Availability (who is
    away, and who is rostered while away). Up and Down (or j and k) move through a list, Enter opens, Esc closes the
    person. A team leader sees what the phone shows them: their own teams, no phone numbers or emails, no Teams. */
