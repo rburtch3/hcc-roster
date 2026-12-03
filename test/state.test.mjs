@@ -10,6 +10,8 @@ const src = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8")
   .replace('"./hubpeople.js"', JSON.stringify(new URL("../src/hubpeople.js", import.meta.url).href))
   .replace('"./auth.js"', JSON.stringify(new URL("../src/auth.js", import.meta.url).href))
   .replace('"./rename.js"', JSON.stringify(new URL("../src/rename.js", import.meta.url).href))
+  .replace('"./backup.js"', JSON.stringify(new URL("../src/backup.js", import.meta.url).href))
+  .replace('"./alerts.js"', JSON.stringify(new URL("../src/alerts.js", import.meta.url).href))
   .replace('"./wa.js"', JSON.stringify(new URL("../src/wa.js", import.meta.url).href));
 const { makeSession } = await import("../src/hub.js");
 const { handleState: rawState } = await import("data:text/javascript," + encodeURIComponent(src));

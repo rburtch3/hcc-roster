@@ -157,3 +157,47 @@ Under **Past sends**, tap a send, then a person: it shows the exact message they
 If Meta is busy, Roster tries again a minute later, up to three times. If Meta doesn't answer at all, the message shows as "Not sure": Meta may have sent it, so Roster doesn't send it again. Other failures stay failed: fix the cause, then open that send in **Past sends** and tap **Send again to … failed**. It sends only to the people whose message failed and whose arrive time hasn't passed. To send a coming reminder early, open it under **Coming up** and tap **Send these now**. Nobody gets the same reminder twice.
 
 People can turn reminders off in **More > Notifications > WhatsApp reminders**. Replies sent to the number are not read by Roster.
+
+## Alerts
+
+Roster sends the admins you pick a WhatsApp when something breaks: sign-in, saving, the reminders or the nightly backup. The code is in `src/alerts.js`. There is no email: the church's domain isn't on Cloudflare and there is no mail provider.
+
+What Roster watches:
+
+| Alert | When |
+|---|---|
+| Reminder clock | The 15-minute heartbeat hasn't run for more than 45 minutes |
+| WhatsApp reminders | The last reminder send had failures |
+| WhatsApp key | Meta says the token or the account is broken (190, 131xxx account errors) |
+| Saving | Saving the roster failed more than 3 times in 15 minutes |
+| Sign-in | Sign-in failed on Roster's side more than 3 times in 15 minutes |
+| Errors | Roster hit more than 5 errors in 15 minutes |
+| Nightly backup | The backup failed, or there has been none for more than 26 hours |
+
+Each alert is sent at most once every 6 hours while it stays broken, and once more ("fixed: …") when it recovers. Every alert also shows in Roster: a red banner on the admin's Dashboard, and the list under **More > Alerts**.
+
+If the WhatsApp key itself is broken, the alert can't go out on WhatsApp. It still shows in Roster.
+
+### The template
+
+A message Roster starts needs an approved template. Roster can ask Meta for it: open **More > Alerts** and tap **Create template**. The status shows there (Pending, Approved or Rejected). Approval usually takes minutes, up to a day.
+
+If **Create template** shows an error, make it by hand:
+
+1. Go to https://business.facebook.com/wa/manage/message-templates/ and choose **Create template**.
+2. Category **Utility**, name `roster_alert`, language **English** (code `en`).
+3. Body, exactly:
+
+   ```
+   Roster alert: {{1}}. Open Roster to check.
+   ```
+
+4. Sample value for {{1}}: `saving failed 4 times in 15 minutes`
+5. No header, footer or buttons. Submit.
+6. In Roster, open **More > Alerts** and tap **Check status**.
+
+Roster finds the WhatsApp Business Account from the token (`WA_TOKEN`). The token needs the `whatsapp_business_management` permission (step 2.6). If Roster says it can't find the account, add its ID as a **Secret** named `WA_WABA_ID` in Cloudflare (step 3). The ID is in https://business.facebook.com/settings/whatsapp-business-accounts/ next to the account's name.
+
+### Who gets them
+
+In **More > Alerts**, under **Who gets them**, switch on each admin who should get alerts. An admin can be picked only if their Roster page has a WhatsApp or phone number that WhatsApp can use (the same rule as the reminders). Then tap **Send a test alert**.

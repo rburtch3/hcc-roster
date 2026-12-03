@@ -105,6 +105,7 @@ function wpList(serves){ var sc = scoped();
     if (wpStat === "nosign" && (!isAdmin() || wpSignedIn(p))) return false;
     if (wpStat === "lead" && wpLevel(p) === "volunteer") return false;
     if (wpStat === "mine" && sc && !teamsOf(p).length && !leadsOf(p).some(function(t){ return sc.indexOf(t) >= 0; })) return false;
+    if (NUMS_ONLY && NUMS && !numsLacks(p)) return false; /* "No number": index.html's WhatsApp numbers layer */
     return true; }); }
 function wpTable(serves, sel){ var adm = isAdmin(), cols = [
     { k: "name", label: "Name", sort: function(p){ return p; }, html: function(p){ var l = wpLevel(p);
@@ -128,6 +129,7 @@ function wpTable(serves, sel){ var adm = isAdmin(), cols = [
         if (wpAway(p)) c.push('<span class="chip c-warn">Away now</span>');
         if (!allTeamsOf(p).length && !leadsOf(p).length) c.push('<span class="chip c-mut">No team</span>');
         if (adm && ACC) c.push(wpSignedIn(p) ? '<span class="chip c-ok">Signed in</span>' : '<span class="chip c-mut">Not signed in</span>');
+        c.push(numsTag(p)); /* No number, Number not usable or WhatsApp off */
         return '<span class="wp-chips">' + c.join("") + '</span>'; }, cls: "wp-h4" });
   var rows = wpList(serves);
   return { n: rows.length, html: WIDE.table({ id: "wpPeople", sort: "name", cols: cols, rows: rows,
@@ -139,8 +141,9 @@ function wpPeopleBar(){ var sc = scoped(), teams = Object.keys(POOL);
   var st = [["all", "All"]]; if (sc) st.push(["mine", "My teams"]); st.push(["away", "Away"]);
   if (isAdmin()) st.push(["nosign", "Not signed in"]); if (on("levels")) st.push(["lead", "Leaders"]);
   if (!st.some(function(x){ return x[0] === wpStat; })) wpStat = "all";
-  return wpNav("contacts") + WIDE.search("wpq", "Find a person") + sel + WIDE.seg(st, wpStat, { a: "wpStat" }); }
-A.wpStat = function(d){ wpStat = d.v || "all"; render.same = true; render(); };
+  var nn = numsMissing(); if (nn) st.push(["nonum", "No number (" + nn.length + ")"]);
+  return wpNav("contacts") + WIDE.search("wpq", "Find a person") + sel + WIDE.seg(st, NUMS_ONLY && nn ? "nonum" : wpStat, { a: "wpStat" }); }
+A.wpStat = function(d){ NUMS_ONLY = d.v === "nonum"; wpStat = NUMS_ONLY ? "all" : d.v || "all"; render.same = true; render(); };
 document.addEventListener("change", function(ev){ var t = ev.target; if (!t || !t.dataset || t.dataset.wpf !== "team" || !app.contains(t)) return;
   wpTeam = t.value; render.same = true; render(); });
 function wpPeopleTools(){ return isAdmin() ? WIDE.btn("Add phone numbers", { a: "push", s: "phonesAdd" }) + WIDE.btn("Invite people", { a: "push", s: "invite" }) + WIDE.btn("Add a person", { a: "sheet", s: "addPerson" }, { primary: true })

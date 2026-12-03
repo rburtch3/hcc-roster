@@ -73,6 +73,15 @@ export function waNumber(raw) {
   if (d.length === 12 && d.startsWith("91") && /^[6-9]/.test(d[2])) return d;
   return "";
 }
+/** Whether reminders can reach a person: "off" (they turned WhatsApp off in Notifications), "none" (no number saved),
+    "bad" (a number WhatsApp can't use) or "ok". contact: their saved { phone, whatsapp }; setting: their settingsBy entry.
+    The one rule for the reminders (waDueGroup) and for GET /api/numbers (src/worker.js handleNumbers). */
+export function waReach(contact, setting) {
+  const c = contact || {};
+  if (setting && setting.wa === false) return "off";
+  if (waNumber(c.whatsapp) || waNumber(c.phone)) return "ok";
+  return c.whatsapp || c.phone ? "bad" : "none";
+}
 /** Template parameters can't hold new lines, tabs or long runs of spaces. */
 const flat = (t) => String(t || "").replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
 const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -304,7 +313,8 @@ export function waDueGroup(state, contacts, cfg, group, log = {}, appUrl = "", n
     const c = (contacts && contacts[name]) || {}, to = waNumber(c.whatsapp) || waNumber(c.phone);
     const fresh = by.get(name).map((v) => ({ ...v, pairs: oldKey(name) ? [] : v.pairs.filter((p) => !isCovered(sent.get(name), p, rules.get(p.ruleId), cfg.tombs, cfg.legacy)) })).filter((v) => v.pairs.length);
     const serves = fresh.filter((v) => now < cutoffOf(v.s.date, (times[v.s.svc] || {}).call));
-    const why = settings[name] && settings[name].wa === false ? "turned off" : !to ? (c.whatsapp || c.phone ? "number not usable" : "no number")
+    const reach = waReach(c, settings[name]);
+    const why = reach === "off" ? "turned off" : reach === "none" ? "no number" : reach === "bad" ? "number not usable"
       : !fresh.length ? "sent already" : !serves.length ? "too late" : room <= 0 ? "over the limit of " + cfg.cap : "";
     if (why) { skipped.push({ name, why }); continue; }
     room--;

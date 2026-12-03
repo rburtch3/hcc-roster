@@ -149,6 +149,8 @@ function wdSide(waits){
       return '<div class="row tap" tabindex="0" data-wnav data-a="push" data-s="reqDetail" data-id="' + esc(r.id) + '" title="Open this request"><span class="av">' + esc(initials(r.from || "?")) + '</span><div class="m"><div class="t">' + esc(t[0]) + '</div><div class="s">' + esc(r.to) + ' hasn\'t replied · ' + esc(t[1]) + '</div></div>'
         + (canStopSwap(r) ? WIDE.btn("Stop", { a: "sheet", s: "swapStop", id: r.id }, { title: "Stop this swap" }) : '') + '</div>'; }).join("")
       : '<div class="empty">No one to hear back from.</div>') + '</div>';
+  /* serving in the next 14 days with no number WhatsApp can use (index.html numsCard; nothing until it has loaded) */
+  h += numsCard(true);
   /* away soon: blockouts that start within the next weeks (a leader: people on their teams only) */
   var lim = isoAdd(TODAY, 7 * WD_LATER), bl = comingBlocks().filter(function(o){ return !o.b.fromIso || o.b.fromIso <= lim; }), bs = bl.slice(0, 8);
   h += '<div class="lbl">Away soon<span class="wsp"></span><a data-a="push" data-s="blockouts">All</a></div><div class="grp wd-g">'
@@ -201,7 +203,8 @@ function wdDraw(o, phone){
   var who = hubName(), sub = greet() + (who ? ", " + who.split(" ")[0] : "") + " · " + todayLong() + (sc ? " · Your teams: " + sc.join(", ") : "");
   var nb = unread(), tools = '<div class="wd-tools">' + wx(TODAY) + '<button class="gbtn" data-a="push" data-s="notifs" aria-label="Notifications' + (nb ? ', ' + nb + ' new' : '') + '">Notifications' + (nb ? '<span class="wd-dot">' + nb + '</span>' : '') + '</button></div>';
   return WIDE.page({ title: "Dashboard", sub: sub, tools: tools,
-    body: tiles + '<div class="lbl">This week</div>' + cards + '<div class="wd-main"><div>' + left + '</div><div class="wd-side">' + wdSide(waits) + '</div></div>' }); }
+    /* the error alerts' red banner (index.html, "Error alerts"): admins only, empty when nothing is broken */
+    body: (typeof alertBanner === "function" ? alertBanner() : "") + tiles + '<div class="lbl">This week</div>' + cards + '<div class="wd-main"><div>' + left + '</div><div class="wd-side">' + wdSide(waits) + '</div></div>' }); }
 
 WIDE.register("admin:dash", wdDraw);
 

@@ -4588,6 +4588,181 @@ render = function(){ baseRenderWtop();
   var show = loaded && S.view === "admin" && gridWide() && !document.body.classList.contains("gridOn");
   document.body.classList.toggle("wtopOn", show); if (show) { var h = wtopHtml(); if (WTOP.innerHTML !== h) WTOP.innerHTML = h; } };
 
+/* ---------- Error alerts (Dec 3) ----------
+   Owner: "if sign-in, reminders or saving break, you get a WhatsApp or email straight away, instead of hearing about it
+   from a volunteer". Roster's server watches for it (src/alerts.js) and sends a WhatsApp to the admins picked in
+   More > Alerts, through Meta's "roster_alert" template. Until Meta approves it, alerts show only in Roster: a red
+   banner on the admin's Dashboard (phone, and laptop in wide-dash.js) and the list in More > Alerts. Admins only. */
+ADMIN_ONLY.alerts = 1;
+var ALD = null, alBusy = false, alAt = 0, alFresh = false;
+function loadAlerts(force, fresh){ if (!isAdmin() || alBusy || (!force && ALD && Date.now() - alAt < 120000)) return; alBusy = true;
+  var keep = function(){ return ALD && !ALD.error ? ALD : { error: true }; };
+  fetch("/api/alerts" + (fresh ? "?fresh=1" : ""), { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ ALD = j && j.cfg ? j : keep(); }, function(){ ALD = keep(); })
+    .then(function(){ alBusy = false; alAt = Date.now(); render.same = true; render(); }); }
+function alCap(t){ t = String(t || ""); return t.charAt(0).toUpperCase() + t.slice(1); }
+/* the red banner: what is broken now. Empty when nothing is, and for everyone but admins. */
+function alertBanner(){ if (!isAdmin()) return ""; loadAlerts(); var o = ALD && !ALD.error ? ALD.open || [] : []; if (!o.length) return "";
+  return '<div class="card tap al-ban" data-a="push" data-s="alerts" role="button" aria-label="Open Alerts" style="display:flex;gap:12px;align-items:center;cursor:pointer;margin:0 0 12px;background:var(--late-soft);box-shadow:inset 0 0 0 1px #F2B8B3">'
+    + '<span class="chip c-late" style="background:var(--late);color:#fff">' + o.length + '</span><div class="m" style="min-width:0"><div class="t" style="color:var(--late);font-weight:600">'
+    + (o.length === 1 ? esc(o[0].label) + ' needs checking' : o.length + ' things need checking') + '</div><div class="small" style="color:var(--ink)">' + o.map(function(x){ return esc(alCap(x.msg)); }).join(" · ") + '</div></div><span class="chev" style="margin-left:auto">›</span></div>'; }
+var baseAdminDashAl = SCREENS["admin:dash"];
+SCREENS["admin:dash"] = function(o){ var r = baseAdminDashAl(o); if (!r || !r.body) return r; var ban = alertBanner(); if (!ban) return r;
+  /* at the top, under the coloured band: before the first card or heading */
+  var i = [r.body.indexOf('<div class="card'), r.body.indexOf('<div class="lbl')].filter(function(n){ return n > 0; }).sort(function(a, b){ return a - b; })[0];
+  r.body = i > 0 ? r.body.slice(0, i) + ban + r.body.slice(i) : ban + r.body; return r; };
+var AL_ST = { sent: ["Sent", "c-ok"], "partly sent": ["Partly sent", "c-warn"], failed: ["Failed", "c-late"], "not sent": ["Not sent", "c-mut"] };
+var AL_TPL = { APPROVED: ["Approved", "c-ok"], PENDING: ["Pending", "c-warn"], IN_APPEAL: ["In appeal", "c-warn"], REJECTED: ["Rejected", "c-late"], PAUSED: ["Paused", "c-late"], DISABLED: ["Disabled", "c-late"], NONE: ["Not created", "c-mut"] };
+function alChip(m, k){ var x = m[k] || [k ? alCap(String(k).toLowerCase()) : "Not checked", "c-mut"]; return '<span class="chip ' + x[1] + '">' + esc(x[0]) + '</span>'; }
+SCREENS.alerts = function(){ var head = header("Alerts");
+  if (!alFresh && !alBusy) { alFresh = true; loadAlerts(true, true); } else loadAlerts(); /* the template's status from Meta, once per visit */
+  if (!ALD) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (ALD.error) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="alReload">Try again</button></div>' };
+  var cfg = ALD.cfg, t = ALD.template || {}, kinds = ALD.kinds || {}, open = ALD.open || [];
+  var body = open.length ? '<div class="card" style="margin-bottom:12px;background:var(--late-soft);box-shadow:inset 0 0 0 1px #F2B8B3"><div class="t" style="color:var(--late)">Needs checking now</div>'
+      + open.map(function(x){ return '<p class="small" style="margin:6px 0 0;color:var(--ink)"><b>' + esc(x.label) + ':</b> ' + esc(x.msg) + ' <span style="color:var(--muted)">(since ' + esc(waWhen(x.since)) + ')</span></p>'; }).join("") + '</div>'
+    : '<div class="card" style="margin-bottom:12px"><div class="t">All good</div><p class="small" style="margin:4px 0 0">Nothing is broken right now.</p></div>';
+  body += '<div class="grp"><label class="row tap"><div class="m"><div class="t">Send alerts</div><div class="s">' + (cfg.on ? 'On' : 'Off') + ' · a WhatsApp when sign-in, saving, reminders or the backup break</div></div><input type="checkbox" class="tog" data-a="alOn"' + (cfg.on ? ' checked' : '') + '></label></div>';
+  body += '<div class="lbl">Who gets them</div><div class="grp">' + (ALD.people || []).map(function(p){
+      return '<label class="row' + (p.usable ? ' tap' : '') + '"><div class="m"><div class="t">' + esc(p.name) + '</div><div class="s">' + (p.usable ? 'WhatsApp ending ' + esc(p.tail) : 'No WhatsApp number. Add one on their page.') + '</div></div><input type="checkbox" class="tog" data-a="alTo" data-v="' + esc(p.id) + '"' + (cfg.to.indexOf(p.id) >= 0 && p.usable ? ' checked' : '') + (p.usable ? '' : ' disabled') + ' aria-label="Send alerts to ' + esc(p.name) + '"></label>'; }).join("") + '</div>'
+    + '<p class="small" style="margin:6px 4px 0">' + (ALD.people || []).filter(function(p){ return p.usable && cfg.to.indexOf(p.id) >= 0; }).length + ' picked. Only admins can get alerts.</p>';
+  var st = t.status || "", canMake = ALD.can && ALD.can.send && (!st || st === "NONE" || st === "REJECTED");
+  body += '<div class="lbl">WhatsApp template</div><div class="grp"><div class="row"><div class="m"><div class="t">' + esc(t.name || "roster_alert") + '</div><div class="s">' + esc(t.text || "") + '</div></div>' + alChip(AL_TPL, st) + '</div></div>'
+    + (st === "APPROVED" ? '' : '<p class="small" style="margin:6px 4px 0">' + (st === "PENDING" ? 'Meta is checking it. That usually takes minutes, up to a day. Until then, alerts show only here and on the Dashboard.' : 'Until Meta approves it, alerts show only here and on the Dashboard.') + '</p>')
+    + (t.reason ? '<p class="small" style="margin:6px 4px 0">Meta\'s reason: ' + esc(t.reason) + '</p>' : '')
+    + (t.error ? '<p class="small" style="margin:6px 4px 0;color:var(--late)">' + esc(t.error) + ' See docs/whatsapp-setup.md, section Alerts.</p>' : '')
+    + '<div class="btns">' + (canMake ? '<button class="btn sec" data-a="alTpl">Create template</button>' : '') + '<button class="btn sec" data-a="alCheck">Check status</button></div>';
+  body += '<div class="btns"><button class="btn" data-a="alTest">Send a test alert</button></div>';
+  var list = ALD.alerts || [];
+  body += '<div class="lbl">Recent alerts</div>' + (list.length ? '<div class="grp">' + list.map(function(a){
+      return '<div class="row"><div class="m"><div class="t">' + esc((kinds[a.kind] || a.kind) + (a.fixed ? ' · fixed' : a.repeat ? ' · still' : '')) + '</div><div class="s">' + esc(waWhen(a.at)) + ' · ' + esc(alCap(a.msg))
+        + (a.why ? ' · ' + esc(a.why) : '') + (a.to && a.to.length ? ' · to ' + esc(a.to.map(function(x){ return x.name; }).join(", ")) : '') + '</div></div>' + alChip(AL_ST, a.status) + '</div>'; }).join("") + '</div>'
+    : '<p class="small" style="margin:0 4px">None yet.</p>');
+  body += '<p class="small" style="margin:10px 4px 0">Roster checks the reminder clock, reminder sends and the WhatsApp key, saving, sign-in, errors and the nightly backup. Each problem is sent at most every 6 hours, and once more when it is fixed.</p>';
+  return { head: head, body: body }; };
+function alSave(b){ return postJ("/api/alerts", b, "PUT").then(function(x){ if (x.s === 200 && x.j && x.j.cfg && ALD && !ALD.error) { ALD.cfg = x.j.cfg; render.same = true; render(); } else { toast("Couldn't save that. Try again."); loadAlerts(true); } }, function(){ toast("Couldn't reach Roster. Try again."); loadAlerts(true); }); }
+A.alReload = function(){ ALD = null; loadAlerts(true); render(); };
+A.alCheck = function(){ loadAlerts(true, true); toast("Checking with Meta…"); };
+A.alOn = function(d, el){ if (!ALD || ALD.error) return; alSave({ on: !!el.checked }); toast(el.checked ? "Alerts are on." : "Alerts are off."); };
+A.alTo = function(d, el){ if (!ALD || ALD.error) return; var to = ALD.cfg.to.filter(function(x){ return x !== d.v; }); if (el.checked) to.push(d.v); ALD.cfg.to = to; alSave({ to: to }); };
+A.alTest = function(){ toast("Sending a test…");
+  postJ("/api/alerts/test", {}).then(function(x){ var a = (x.j && x.j.alert) || {};
+    toast(x.s === 200 ? "Test sent to " + (a.to || []).filter(function(t){ return t.ok; }).map(function(t){ return t.name; }).join(", ") + "." : "Not sent: " + (a.why || "error " + x.s)); loadAlerts(true); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+A.alTpl = function(){ toast("Asking Meta…");
+  postJ("/api/alerts/template", {}).then(function(x){ var t = (x.j && x.j.template) || {};
+    toast(x.s === 200 ? "Sent to Meta: " + ((AL_TPL[t.status] || [t.status || "?"])[0]).toLowerCase() + "." : "Not created. " + (t.error || "Error " + x.s)); loadAlerts(true); }, function(){ toast("Couldn't reach Roster. Try again."); }); };
+var baseAdminMoreAl = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMoreAl(o); if (!r || !r.body || !isAdmin()) return r;
+  var wa = row("WhatsApp reminders", "Wednesday and Saturday messages to who serves", "push", "waAdmin"), al = row("Alerts", "A WhatsApp to you when something breaks", "push", "alerts");
+  r.body = r.body.indexOf(wa) >= 0 ? r.body.replace(wa, wa + al) : r.body; return r; };
+
+/* ---------- WhatsApp numbers: who the reminders can't reach (Dec 3) ----------
+   Owner: "finish the phone numbers". WhatsApp reminders only reach people with a number WhatsApp can use. GET
+   /api/numbers (src/worker.js handleNumbers) gives each person's status by the reminders' own rule (waReach in
+   src/wa.js): "ok", "none" (no number), "bad" (a number WhatsApp can't use) or "off" (they turned WhatsApp off in
+   Notifications: not missing), with their published serves in the next 14 days. It sends no numbers. Admins get
+   everyone; a team leader gets the people on their own teams. Volunteers get nothing.
+   - Dashboard (phone here; the laptop one in wide-dash.js): "No WhatsApp number", the people serving soon whom the
+     reminders can't reach, each opening their page. Nobody missing: one small line.
+   - Team (phone here; the laptop one in wide-people.js): a "No number (N)" chip lists everyone without a usable number.
+   - A person's page: whether reminders reach them, and for admins Add or Fix number. A typed number is checked by the
+     sender's rule (phWa, the same as waNumber) and saved the way Add phone numbers saves it (phStore).
+   This sits above the WhatsApp reminders v2 layer: test/wa.test.mjs runs that layer to the start-up line on its own,
+   with stand-ins that don't have saveContacts. phLoad, phWa and phStore (Add phone numbers, below) are declarations,
+   so they are already there. No layer below wraps the screens and actions wrapped here. */
+var NUMS = null, numsBusy = false, numsAt = 0, NUMS_ONLY = false, NUMS_SHOW = 5;
+function numsCan(){ return S.view === "admin" && (isAdmin() || myRole() === "lead"); }
+/* loaded when a screen needs it, again after two minutes or after a number is saved (force) */
+function numsLoad(force){
+  if (!numsCan() || numsBusy || (!force && numsAt && Date.now() - numsAt < 120000)) return;
+  numsBusy = true;
+  fetch("/api/numbers", { cache: "no-store", credentials: "same-origin" }).then(function(res){ return res.ok ? res.json() : null; })
+    .then(function(j){ numsBusy = false; numsAt = Date.now(); if (!j || !Array.isArray(j.people)) return;
+      var m = {}; j.people.forEach(function(p){ if (p && p.name) m[p.name] = p; }); NUMS = m; render.same = true; render(); },
+      function(){ numsBusy = false; numsAt = Date.now(); }); }
+function numsGet(){ numsLoad(); return numsCan() ? NUMS : null; }
+function numsLacks(p){ var e = NUMS && NUMS[p]; return !!e && (e.status === "none" || e.status === "bad"); }
+function numsTag(p){ var e = NUMS && NUMS[p]; if (!e) return "";
+  return e.status === "none" ? '<span class="chip c-late">No number</span>' : e.status === "bad" ? '<span class="chip c-warn" title="A number WhatsApp can\'t use">Not usable</span>' : e.status === "off" ? '<span class="chip c-mut">WhatsApp off</span>' : ''; }
+/* their next serve: "Sun 6 Dec · Sun AM" */
+function numsServe(e){ var s = e && e.serving && e.serving[0]; return s ? dShort(s.date) + " · " + s.svc : ""; }
+function numsByName(a, b){ return a.toLowerCase() < b.toLowerCase() ? -1 : 1; }
+/* serving in the next 14 days and the reminders can't reach them, soonest first */
+function numsSoon(){ var m = numsGet(); if (!m) return null;
+  return Object.keys(m).map(function(k){ return m[k]; }).filter(function(e){ return e.serving.length && numsLacks(e.name); })
+    .sort(function(a, b){ var x = a.serving[0].date, y = b.serving[0].date; return x < y ? -1 : x > y ? 1 : numsByName(a.name, b.name); }); }
+/* everyone without a usable number, serving or not */
+function numsMissing(){ var m = numsGet(); return m ? Object.keys(m).filter(numsLacks).sort(numsByName) : null; }
+function numsRow(p, wide){ var e = NUMS[p];
+  return '<div class="row tap"' + (wide ? ' tabindex="0" data-wnav' : '') + ' data-a="push" data-s="person" data-id="' + esc(p) + '" title="Open ' + esc(p) + '">' + ava(p, wide ? 32 : 40)
+    + '<div class="m"><div class="t">' + esc(p) + '</div><div class="s">' + (e.serving.length ? 'Serving ' + esc(numsServe(e)) : 'Not serving in the next 14 days') + '</div></div>'
+    + numsTag(p) + (wide ? '' : '<span class="chev">›</span>') + '</div>'; }
+/* the Dashboard's card: wide is the laptop Dashboard's look (wide-dash.js) */
+function numsCard(wide){ var l = numsSoon(); if (!l) return "";
+  var off = Object.keys(NUMS).filter(function(k){ return NUMS[k].status === "off" && NUMS[k].serving.length; }).length;
+  var note = off ? '<p class="small" style="margin:6px 4px 0">' + off + (off === 1 ? ' person' : ' people') + ' serving soon turned WhatsApp off.</p>' : '';
+  if (!l.length) return '<p class="small" id="numsCard" style="margin:16px 4px 0">Everyone serving soon has a WhatsApp number.</p>' + note;
+  var rows = l.slice(0, NUMS_SHOW).map(function(e){ return numsRow(e.name, wide); }).join("");
+  if (l.length > NUMS_SHOW) rows += '<div class="row tap"' + (wide ? ' tabindex="0" data-wnav' : '') + ' data-a="numsAll"><div class="m"><div class="s" style="color:var(--accent)">' + (l.length - NUMS_SHOW) + ' more ›</div></div></div>';
+  return (wide ? '<div class="lbl">No WhatsApp number<span class="wsp"></span><span class="wd-c">' + l.length + '</span></div>' : '<div class="lbl">No WhatsApp number (' + l.length + ')<a data-a="numsAll">See all</a></div>')
+    + '<div class="grp' + (wide ? ' wd-g' : '') + '" id="numsCard">' + rows + '</div>'
+    + '<p class="small" style="margin:6px 4px 0">Serving in the next 14 days, so their reminders can\'t go out. ' + (isAdmin() ? 'Open a person to add their number.' : 'Ask an admin to add their numbers.') + '</p>' + note; }
+A.numsAll = function(){ NUMS_ONLY = true; S.sheet = null; A.push({ s: "contacts" }); };
+A.numsOnly = function(){ NUMS_ONLY = !NUMS_ONLY; render(); var b = document.getElementById("body"); if (b) b.scrollTop = 0; };
+var numsCss = document.createElement("style");
+numsCss.textContent = '.nums-chips{margin:0 0 10px}.nums-f{border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 12px;font:500 14px/18px var(--font);color:var(--ink);cursor:pointer}'
+  + '.nums-f[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}'
+  + '.nums-p{display:flex;align-items:center;gap:12px;margin:14px 0 0;padding:12px 14px;border-radius:12px;background:#fff;border:1px solid var(--line)}'
+  + '.nums-p .m{flex:1;min-width:0}.nums-p .t{font:600 15px/20px var(--font)}.nums-p .s{font:400 14px/19px var(--font);color:var(--muted)}'
+  + '.nums-p.nums-none,.nums-p.nums-bad{border-color:var(--late)}.nums-p.nums-ok .s{color:var(--ok)}.nums-p .btn{width:auto;flex:none;padding:0 14px;min-height:36px}'
+  + '.nums-warn{color:var(--late);margin:6px 4px 0}';
+document.body.appendChild(numsCss);
+var baseAdminDashNums = SCREENS["admin:dash"];
+SCREENS["admin:dash"] = function(o){ var r = baseAdminDashNums(o); if (!r || !r.body || !numsCan()) return r;
+  var card = numsCard(false); if (!card) return r;
+  var i = r.body.indexOf('<div class="lbl">Needs you'), j = i >= 0 ? r.body.indexOf('<div class="lbl">', i + 10) : -1;
+  r.body = j >= 0 ? r.body.slice(0, j) + card + r.body.slice(j) : r.body + card; return r; };
+var baseContactsNums = SCREENS.contacts;
+SCREENS.contacts = function(o){ var r = baseContactsNums(o); if (!r || !r.body || !numsCan()) return r;
+  var all = numsMissing(); if (!all) return r;
+  var chip = '<div class="nums-chips"><button class="nums-f" data-a="numsOnly" aria-pressed="' + NUMS_ONLY + '">No number (' + all.length + ')</button></div>';
+  if (!NUMS_ONLY) { var b = r.body.replace(/<div class="small" style="margin:0 0 4px">\d+ people?<\/div>/, function(m){ return chip + m; }); r.body = b === r.body ? chip + r.body : b; return r; }
+  var off = Object.keys(NUMS).filter(function(k){ return NUMS[k].status === "off"; }).sort(numsByName);
+  r.body = chip + '<p class="small" style="margin:0 4px 8px">' + (all.length ? all.length + (all.length === 1 ? ' person has' : ' people have') + ' no number WhatsApp can use, so reminders don\'t reach them.' : 'Everyone has a number WhatsApp can use.') + '</p>'
+    + (all.length ? '<div class="grp" id="numsList">' + all.map(function(p){ return numsRow(p, false); }).join("") + '</div>' : '')
+    + (off.length ? '<div class="lbl">Turned WhatsApp off (' + off.length + ')</div><div class="grp">' + off.map(function(p){ return numsRow(p, false); }).join("") + '</div>' : '');
+  return r; };
+/* a person's page: do the reminders reach them, and (admins) add or fix the number right there */
+function numsPersonBox(p){ var e = numsGet() && NUMS[p]; if (!e) return "";
+  var t = { ok: "Reminders reach them.", none: "No phone number, so reminders don't reach them.", bad: "Their number won't work on WhatsApp, so reminders don't reach them.", off: "They turned WhatsApp off in their Notifications." }[e.status] || "";
+  var gap = e.status === "none" || e.status === "bad";
+  return '<div class="nums-p nums-' + esc(e.status) + '" id="numsPerson"><div class="m"><div class="t">WhatsApp reminders</div><div class="s">' + t + (gap && !isAdmin() ? ' Ask an admin to add it.' : '') + '</div></div>'
+    + (gap && isAdmin() ? '<button class="btn sm" data-a="sheet" data-s="editContact" data-id="' + esc(p) + '">' + (e.status === "none" ? "Add number" : "Fix number") + '</button>' : '') + '</div>'; }
+var basePersonNums = SCREENS.person;
+SCREENS.person = function(o){ var r = basePersonNums(o); if (!r || !r.body || !o || !numsCan()) return r;
+  var box = numsPersonBox(o.id); if (!box) return r;
+  var at = ['<div class="lbl sm">Contact</div>', '<div class="btns"><button class="btn sec" data-a="sheet" data-s="editTeams"', '<div class="lbl">Coming up'].map(function(k){ return r.body.indexOf(k); }).filter(function(i){ return i >= 0; })[0];
+  r.body = at >= 0 ? r.body.slice(0, at) + box + r.body.slice(at) : r.body + box; return r; };
+/* Edit details: the phone number is checked as the WhatsApp sender checks it */
+var baseEditContactNums = SHEETS.editContact;
+SHEETS.editContact = function(o){ var h = baseEditContactNums(o); if (!h || !o) return h; var c = ct(o.id);
+  var warn = (c.phone || c.whatsapp) && !phWa(c.phone) && !phWa(c.whatsapp) ? '<p class="small nums-warn">This number won\'t work on WhatsApp. Fix it so reminders reach ' + esc(o.id) + '.</p>' : '';
+  return h.replace(/(<input class="field" id="ecPhone"[^>]*?)>/, function(m, a){ return a + ' placeholder="Like: 98765 43210">' + warn + '<p class="small" style="margin:6px 4px 0">For WhatsApp reminders: 10 digits, or + and the country code.</p>'; }); };
+var baseSaveContactNums = A.saveContact;
+A.saveContact = function(d, el){ var f = document.getElementById("ecPhone"), ph = f ? (f.value || "").trim() : "";
+  if (ph) { var wa = phWa(ph);
+    if (!wa) { toast("That number won't work on WhatsApp. Type 10 digits, like 98765 43210, or + and the country code."); render.same = true; render(); return; }
+    f.value = phStore(wa); }
+  return baseSaveContactNums(d, el); };
+/* a saved number shows at once, then the server's answer */
+var baseSaveContactsNums = saveContacts;
+saveContacts = function(tries, name){ var pr = baseSaveContactsNums(tries, name);
+  if (name && NUMS && NUMS[name] && NUMS[name].status !== "off") { var c = ct(name); NUMS[name].status = phWa(c.whatsapp) || phWa(c.phone) ? "ok" : c.whatsapp || c.phone ? "bad" : "none"; }
+  if (pr && pr.then) pr.then(function(){ numsLoad(true); }); return pr; };
+/* Add phone numbers reads everyone's numbers again after saving: the statuses are read again too */
+var basePhLoadNums = phLoad;
+phLoad = function(){ numsAt = 0; return basePhLoadNums(); };
+
 /* ---------- WhatsApp reminders v2 (Dec 1) ----------
    Owner: a finer schedule, a say in which reminders go out, and a way to see the exact message someone got.
    The owner keeps a short list of reminders (which services, which teams, when). Everything due at the same moment
@@ -5140,6 +5315,62 @@ var baseAdminMorePh = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(o){ var r = baseAdminMorePh(o); if (!r || !r.body || !isAdmin()) return r;
   var team = row("Team", "Everyone who serves, by ministry", "push", "contacts"), add = row("Add phone numbers", "Paste them from your Google Sheet", "push", "phonesAdd");
   r.body = r.body.indexOf(team) >= 0 ? r.body.replace(team, team + add) : r.body.replace('<div class="lbl">People</div><div class="grp">', '<div class="lbl">People</div><div class="grp">' + add);
+  return r; };
+
+/* ---------- Backups (Dec 3) ----------
+   Owner: "back up the roster data every night". Every night at 2 AM Roster saves a copy of everything (src/backup.js).
+   Admins see the copies under More > Backups: back up now, download a copy as a file, or put one back (Restore). A restore
+   asks the admin to type RESTORE, and Roster saves a copy of how things are right then first, so it can be undone from
+   the same list. */
+ADMIN_ONLY.backups = 1;
+var BK = null, BKLAST = null, bkBusy = false, bkDoing = "";
+function loadBk(force){ if ((BK && !force) || bkBusy || !isAdmin()) return; bkBusy = true;
+  var get = function(u){ return fetch(u, { cache: "no-store", credentials: "same-origin" }).then(function(r){ if (r.status === 401 || r.status === 403) whoNow(); if (!r.ok) throw new Error("" + r.status); return r.json(); }); };
+  Promise.all([get("/api/backups"), get("/api/backups/last")]).then(function(x){ BK = Array.isArray(x[0]) ? x[0] : []; BKLAST = x[1]; bkBusy = false; render.same = true; render(); },
+    function(){ BK = { error: true }; bkBusy = false; render.same = true; render(); }); }
+function bkIst(at){ return new Date(at + 330 * 60000); }
+function bkWhen(at){ var d = bkIst(at); return dShort(d.toISOString().slice(0, 10)) + ", " + fmtMins(d.getUTCHours() * 60 + d.getUTCMinutes()); }
+function bkSize(n){ return n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round((n || 0) / 1024)) + " KB"; }
+function bkFind(id){ return (Array.isArray(BK) ? BK : []).filter(function(b){ return b.date === id; })[0]; }
+function bkLine(){ var s = "Every night at 2 AM · last: ";
+  if (BK === null) return s + "…"; if (BK.error) return "Every night at 2 AM"; if (BKLAST && !BKLAST.ok) return s + "didn't work";
+  return s + (BK[0] ? dShort(bkIst(BK[0].at).toISOString().slice(0, 10)) : "none yet"); }
+SCREENS.backups = function(){ loadBk(); var head = header("Backups");
+  if (BK === null) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (BK.error) return { head: head, body: '<div class="empty">Couldn\'t load the backups. <button class="btn sm sec" data-a="bkReload">Try again</button></div>' };
+  var warn = BKLAST && !BKLAST.ok ? '<div class="card" style="margin-bottom:12px;background:var(--late-soft)"><div class="t" style="color:var(--late)">The last backup didn\'t work</div><div class="small">' + esc(bkWhen(BKLAST.at)) + ': ' + esc(BKLAST.error) + '</div></div>' : '';
+  var rows = BK.length ? BK.map(function(b){
+      return '<div class="row bk-row"><div class="m"><div class="t">' + esc(b.kind === "pre-restore" ? "Before a restore" : dShort(b.date)) + '</div><div class="s">' + esc(bkWhen(b.at) + " · " + bkSize(b.bytes)) + '</div></div>'
+        + '<a class="btn sm sec" style="text-decoration:none" href="/api/backups/download?date=' + encodeURIComponent(b.date) + '" download>Download</a>'
+        + '<button class="btn sm danger" data-a="sheet" data-s="bkRestore" data-id="' + esc(b.date) + '">Restore</button></div>'; }).join("")
+    : '<div class="row"><div class="m"><div class="s">No backups yet. The first is made tonight at 2 AM, or tap Back up now.</div></div></div>';
+  return { head: head, body: '<p class="small" style="margin:0 4px 10px">Every night at 2 AM, Roster saves a copy of everything: the schedule, people, teams, requests, messages and settings. The last 30 nights are kept.</p>' + warn
+    + '<div class="btns" style="margin:0 0 16px"><button class="btn sec" data-a="bkNow"' + (bkDoing ? ' disabled' : '') + '>' + (bkDoing === "now" ? 'Backing up…' : 'Back up now') + '</button></div>'
+    + '<div class="lbl">Copies</div><div class="grp">' + rows + '</div>' }; };
+SHEETS.bkRestore = function(o){ var b = bkFind(o.id); if (!b) return '';
+  return '<h4 style="color:var(--late)">Restore the copy from ' + esc(bkWhen(b.at)) + '?</h4>'
+    + '<p class="s">This puts Roster back the way it was then, for everyone. Everything changed since then is lost: serves, people, teams, requests, messages and settings.</p>'
+    + '<p class="s">Roster first saves a copy of how things are right now, so you can undo this from the Backups list.</p>'
+    + '<label class="fl" for="bkWord">Type RESTORE to confirm</label><input class="field" id="bkWord" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="RESTORE">'
+    + '<div class="btns"><button class="btn" style="background:var(--late);color:#fff" data-a="bkRestore" data-id="' + esc(b.date) + '"' + (bkDoing === "restore" ? ' disabled' : '') + '>' + (bkDoing === "restore" ? 'Restoring…' : 'Restore this copy') + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.bkReload = function(){ BK = null; loadBk(true); render.same = true; render(); };
+A.bkNow = function(){ if (bkDoing) return; bkDoing = "now"; render.same = true; render();
+  postJ("/api/backups/now", {}).then(function(x){ bkDoing = ""; toast(x.s === 200 && x.j.ok ? "Backed up: " + bkSize(x.j.bytes) + "." : "The backup didn't work: " + ((x.j && x.j.error) || "error " + x.s)); loadBk(true); render.same = true; render(); },
+    function(){ bkDoing = ""; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
+A.bkRestore = function(d){ var w = ((document.getElementById("bkWord") || {}).value || "").trim().toUpperCase(), b = bkFind(d.id);
+  if (w !== "RESTORE") { toast("Type RESTORE to confirm."); return; } if (bkDoing || !b) return;
+  bkDoing = "restore"; render.same = true; render();
+  postJ("/api/backups/restore", { date: d.id, confirm: "RESTORE" }).then(function(x){ bkDoing = "";
+    if (x.s !== 200 || !x.j.ok) { toast("Not restored: " + ((x.j && x.j.error) || "error " + x.s)); render.same = true; render(); return; }
+    /* everything on this page is from before: stop saving it and load Roster again */
+    clearTimeout(saveTimer); S.sheet = null; render(); loaded = false; toast("Restored the copy from " + bkWhen(b.at) + ". Loading it…");
+    setTimeout(function(){ location.reload(); }, 1200); },
+    function(){ bkDoing = ""; toast("Couldn't reach Roster. Nothing was restored."); render.same = true; render(); }); };
+/* More: Backups, after Admins */
+var baseAdminMoreBk = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMoreBk(o); if (!r || !r.body || !isAdmin()) return r; loadBk();
+  var adm = row("Admins", "Who can change roles and views", "push", "admins"), bk = row("Backups", bkLine(), "push", "backups");
+  r.body = r.body.indexOf(adm) >= 0 ? r.body.replace(adm, adm + bk) : r.body.replace('<div class="lbl">Admins</div><div class="grp">', '<div class="lbl">Admins</div><div class="grp">' + bk);
   return r; };
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;

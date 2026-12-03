@@ -6,7 +6,11 @@
   // WhatsApp reminders' heartbeat (src/wa.js waTickRun): every 15 minutes it sends whatever is due at the times set in
   // Roster under More > WhatsApp reminders. UTC quarter hours are India quarter hours (UTC+5:30), and every reminder
   // time is on a quarter hour.
-  "triggers": { "crons": ["*/15 * * * *"] },
+  // Nightly backup (src/backup.js): "30 20 * * *" is 2:00 AM India time. src/worker.js scheduled() sends that one cron
+  // to the backup and every other one to the heartbeat.
+  "triggers": { "crons": ["*/15 * * * *", "30 20 * * *"] },
+  // Where the nightly backups go (KV namespace "hcc-roster-backups"). wrangler dev uses a local KV in its place.
+  "kv_namespaces": [{ "binding": "BACKUPS", "id": "56627cf8a9844da785e127843857b447" }],
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "ROSTER", "class_name": "RosterStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RosterStore"] }]

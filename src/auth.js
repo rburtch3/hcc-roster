@@ -80,6 +80,8 @@ export async function handleSignIn(request, env, store, fetchFn = fetch) {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
   let b; try { b = await request.json(); } catch { return json({ ok: false, error: "Bad JSON" }, 400); }
   const r = await verifyHubToken(String((b && b.idToken) || ""), env.HUB_PROJECT_ID || "", Date.now(), fetchFn, { anyone: true });
+  // Roster's own side failed (Google's keys didn't load, or no project set): 503, which the error alerts count (src/alerts.js)
+  if (!r.ok && (r.detail === "error" || r.detail === "HUB_PROJECT_ID not set")) { console.log("Roster sign-in check failed:", r.detail); return json({ ok: false, error: "Sign-in isn't working right now. Try again in a few minutes." }, 503); }
   if (!r.ok) { console.log("Roster sign-in refused:", r.detail); return json({ ok: false, error: "That sign-in didn't work. Try again." }, 401); }
   const value = await makeSession(await sessionSecret(env, store), r.claims);
   const n = String((b && b.n) || "");

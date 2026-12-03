@@ -6,7 +6,9 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
-import { waContinue, handleWaHook, handleWaAdmin, waHookApply, waCfgPatch, waLoadCfg, waRulePut, waTickRun, waRunMoment, waRetry, waTestSend, waClaim, waDone, waSeen, waQueueTest, bridgeAuth } from "./wa.js";
+import { BACKUP_CRON, runBackup, restoreBackup, lastBackup, handleBackups } from "./backup.js";
+import { alertWatch, alertNote, alertOk, alertCheck, alertTest, handleAlerts } from "./alerts.js";
+import { waContinue, handleWaHook, handleWaAdmin, waHookApply, waCfgPatch, waLoadCfg, waRulePut, waTickRun, waRunMoment, waRetry, waTestSend, waClaim, waDone, waSeen, waQueueTest, bridgeAuth, waReach, istDate, addDays } from "./wa.js";
 
 const MAX = 1_000_000;
 const MAX_CONTACTS = 200_000;
@@ -62,6 +64,16 @@ export class RosterStore extends DurableObject {
   async waDone(b) { return waDone(this, b); }
   async waSeen(b) { return waSeen(this, b); }
   async waQueueTest(to, text) { return waQueueTest(this, to, text); }
+  /* nightly backups (src/backup.js): the whole store to KV (BACKUPS), a restore from it, and the last run for the alerts */
+  async backupNow(by = "") { return runBackup(this.ctx.storage, this.env.BACKUPS, { now: Date.now(), by }); }
+  async backupRestore(name) { return restoreBackup(this.ctx.storage, this.env.BACKUPS, name, { now: Date.now() }); }
+  /** { at, ok, error, bytes, date, okAt } of the last backup run, or null if none has run */
+  async lastBackup() { return lastBackup(this); }
+  /* error alerts (src/alerts.js): an error counted, a save or sign-in that worked again, the check, an admin's test */
+  async alertNote(kind, detail) { return alertNote(this, this.env, kind, detail); }
+  async alertOk(kind) { return alertOk(this, this.env, kind); }
+  async alertCheck(now = Date.now(), full = false) { return alertCheck(this, this.env, { now, full }); }
+  async alertTest() { return alertTest(this, this.env); }
 }
 
 /** The Google Sheet sync was removed on Dec 2 ("Remove the google sheet connection to the app"). These are the keys it
@@ -366,6 +378,41 @@ export async function handleContacts(request, store, env) {
 }
 
 /**
+ * GET /api/numbers (Dec 3, owner: "finish the phone numbers"): who the WhatsApp reminders can reach, so the gaps can be
+ * filled. { from, to, people: [{ name, status, serving }] }. status is "ok", "none" (no number), "bad" (a number
+ * WhatsApp can't use) or "off" (they turned WhatsApp off in Notifications), by the reminders' own rule (waReach).
+ * serving: their published serves from today (India time) for NUMBERS_DAYS days, as { date, svc, team, role }; a
+ * spot changed and not published yet is left out, as the reminders leave it out. No phone numbers are sent.
+ * Admins see everyone. A team leader sees the people on the teams they lead (and those teams' leaders), with those
+ * teams' serves only. Anyone else: 403.
+ */
+const NUMBERS_DAYS = 14; /* not exported: Cloudflare refuses a main module that exports a plain value */
+export async function handleNumbers(request, store, env, now = Date.now()) {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  const { lead, me } = await whoIs(request, store, env);
+  const { data } = await store.get();
+  let st = {}; try { st = (data && JSON.parse(data)) || {}; } catch { st = {}; }
+  const teams = lead ? null : leadTeamsOf(st, me);
+  if (!lead && !teams.length) return new Response("Admins and team leaders only", { status: 403 });
+  const cfg = st.cfg || {}, pool = cfg.pool || {}, settings = st.settingsBy || {}, contacts = (await store.getItem("contacts")) || {};
+  const from = istDate(now), to = addDays(from, NUMBERS_DAYS - 1), mine = (t) => !teams || teams.includes(t);
+  const svs = new Map((Array.isArray(st.services) ? st.services : []).filter((s) => s && s.published !== false && s.date >= from && s.date <= to).map((s) => [s.id, s]));
+  const people = new Map(), add = (n) => { if (typeof n === "string" && n.trim() && !people.has(n)) people.set(n, []); };
+  if (!teams) (Array.isArray(cfg.people) ? cfg.people : []).forEach(add);
+  for (const t of Object.keys(pool)) if (mine(t) && Array.isArray(pool[t])) pool[t].forEach(add);
+  for (const [t, n] of Object.entries(cfg.leaders || {})) if (mine(t)) add(n);
+  for (const x of Array.isArray(st.slots) ? st.slots : []) {
+    const sv = x && svs.get(x.sid);
+    if (!sv || !x.person || x.status === "declined" || x.status === "open" || x.dirty === true || !mine(x.team)) continue;
+    add(x.person); people.get(x.person).push({ date: sv.date, svc: sv.svc, team: x.team || "", role: x.role || "" });
+  }
+  const out = [...people].map(([name, serving]) => ({ name, status: waReach(contacts[name], settings[name]),
+    serving: serving.sort((a, b) => (a.date + a.svc < b.date + b.svc ? -1 : a.date + a.svc > b.date + b.svc ? 1 : 0)) }));
+  out.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+  return json({ from, to, people: out });
+}
+
+/**
  * /api/7shifts/preview?week=SUNDAY   GET: what a sync would create (reads 7shifts only)
  * /api/7shifts/sync?week=SUNDAY      POST: creates missing draft shifts, up to 40 a call
  * /api/7shifts/test                  POST: creates the one approved test shift as a draft
@@ -443,11 +490,25 @@ export async function handleCal(request, store) {
 export default {
   /** Cloudflare's timer, every 15 minutes (wrangler.jsonc "triggers"): the WhatsApp reminders' heartbeat sends whatever is
       due at the times set under More > WhatsApp reminders. Any cron string is a heartbeat, so an old one still firing
-      during a deploy is only an extra check (sends are never repeated). */
+      during a deploy is only an extra check (sends are never repeated).
+      The one exception is BACKUP_CRON ("30 20 * * *", 2:00 AM India time): the nightly backup (src/backup.js). */
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).waTick(Date.now()).then((r) => { if (r && r.skippedRun) console.log("WhatsApp reminders not sent: " + r.skippedRun); }));
+    if (controller && controller.cron === BACKUP_CRON) {
+      ctx.waitUntil(env.ROSTER.get(env.ROSTER.idFromName("hcc")).backupNow("nightly").then((r) => { if (r && !r.ok) console.log("Roster backup failed: " + r.error); }));
+      return;
+    }
+    // then the error alerts' full check (src/alerts.js), the WhatsApp side included; it runs even if the heartbeat failed
+    const st = env.ROSTER.get(env.ROSTER.idFromName("hcc"));
+    ctx.waitUntil(st.waTick(Date.now()).then((r) => { if (r && r.skippedRun) console.log("WhatsApp reminders not sent: " + r.skippedRun); }, (e) => console.log("WhatsApp heartbeat failed: " + ((e && e.message) || e)))
+      .then(() => st.alertCheck(Date.now(), true)).catch((e) => console.log("Alerts check failed: " + ((e && e.message) || e))));
   },
-  async fetch(request, env) {
+  /** Every request goes through the error alerts' watch (src/alerts.js alertWatch): an uncaught error answers 500 and is
+      counted, and so are failed saves and sign-ins. A request that goes well costs nothing extra. */
+  async fetch(request, env, ctx) { return alertWatch(request, env, ctx, (r) => routeRequest(r, env)); },
+};
+
+async function routeRequest(request, env) {
+  { // the routes, as they were in fetch
     const url = new URL(request.url);
     const store = () => env.ROSTER.get(env.ROSTER.idFromName("hcc"));
     if (url.pathname === "/api/wa/hook") return handleWaHook(request, store(), env);
@@ -470,7 +531,17 @@ export default {
     if (url.pathname === "/api/vpin" || url.pathname === "/api/unlock") return retired();
     if (url.pathname === "/api/access") { const st = store(); return handleAccess(request, st, (await whoIs(request, st, env)).lead); }
     if (url.pathname === "/api/admins") { const st = store(); return handleAdmins(request, st, await whoIs(request, st, env)); }
-    const routes = { "/api/state": handleState, "/api/contacts": handleContacts, "/api/emergency": handleEmergency, "/api/cal": handleCal };
+    // error alerts: settings, the template, a test, the recent alerts (admins only)
+    if (url.pathname === "/api/alerts" || url.pathname.startsWith("/api/alerts/")) {
+      const st = store(); if (!(await whoIs(request, st, env)).lead) return new Response("Admins only", { status: 403 });
+      return handleAlerts(request, st, env);
+    }
+    // backups: list, back up now, download, restore (admins only)
+    if (url.pathname === "/api/backups" || url.pathname.startsWith("/api/backups/")) {
+      const st = store(); if (!(await whoIs(request, st, env)).lead) return new Response("Admins only", { status: 403 });
+      return handleBackups(request, env, st, url);
+    }
+    const routes = { "/api/state": handleState, "/api/contacts": handleContacts, "/api/emergency": handleEmergency, "/api/cal": handleCal, "/api/numbers": handleNumbers };
     if (url.pathname === "/api/rename") return handleRename(request, store(), env);
     if (url.pathname === "/api/profile") return handleProfile(request, store(), env);
     if (url.pathname === "/api/photos") return handlePhotos(request, store());
@@ -490,5 +561,5 @@ export default {
       if (page.ok) return new Response(page.body, { status: 404, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
     }
     return res;
-  },
-};
+  }
+}

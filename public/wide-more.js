@@ -7,13 +7,13 @@
    The right side is the phone screen itself (its body and the buttons from its title bar), so every button does what
    it does on a phone.
    Owns: "admin:more" and the settings screens profile, admins, accessReqs, linkMe, invite, svcTimes, notifSettings,
-   calsync, emerg, phonesAdd and notes. Also avail and myReqs (the leader's "You" rows) when no other file has them.
+   calsync, emerg, phonesAdd, notes and backups (Dec 3). Also avail and myReqs (the leader's "You" rows) when no other file has them.
    Rows for screens other files own (Team, WhatsApp reminders, lists, ...) just open that screen; its owner draws it.
    Phones, narrow windows and the volunteer view keep the phone screens. */
 RosterIn(function(){
 "use strict";
 
-var WM_OWN = ["profile", "admins", "accessReqs", "linkMe", "invite", "svcTimes", "notifSettings", "calsync", "emerg", "phonesAdd", "notes"];
+var WM_OWN = ["profile", "admins", "accessReqs", "linkMe", "invite", "svcTimes", "notifSettings", "calsync", "emerg", "phonesAdd", "notes", "backups", "alerts"];
 var WM_SPARE = ["avail", "myReqs"]; /* drawn here too, unless another file registered them first */
 
 (function(){ var st = document.createElement("style"); st.textContent =

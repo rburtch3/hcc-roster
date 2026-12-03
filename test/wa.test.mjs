@@ -833,7 +833,7 @@ test("pruning: log after 21 days, message records after 60, fired moments after 
 
 const src = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8")
   .replace('import { DurableObject } from "cloudflare:workers";', "class DurableObject {}")
-  .replace(/"\.\/(sevenshifts|hub|hubpeople|auth|rename|wa)\.js"/g, (m, n) => JSON.stringify(new URL("../src/" + n + ".js", import.meta.url).href));
+  .replace(/"\.\/(sevenshifts|hub|hubpeople|auth|rename|wa|backup|alerts)\.js"/g, (m, n) => JSON.stringify(new URL("../src/" + n + ".js", import.meta.url).href));
 const worker = await import("data:text/javascript," + encodeURIComponent(src));
 
 test("the Worker loads; every cron string (old or new) is a heartbeat; WhatsApp admin routes are for admins only", async () => {
