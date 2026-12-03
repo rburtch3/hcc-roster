@@ -23,7 +23,7 @@ var wwPicked = {};                                 /* coming send moment -> the 
   + 'body.wideOn .ww-l .grp{border:1px solid var(--line);border-radius:12px}'
   + 'body.wideOn .ww-l .row{min-height:0;padding:10px 12px 10px 14px}'
   + 'body.wideOn .ww-l .row .t{font:600 14px/20px var(--font)}body.wideOn .ww-l .row .s{font:400 13px/18px var(--font)}'
-  + 'body.wideOn .ww-l .row.tap:hover{background:#FAFAFC}body.wideOn .ww-l .row.won{background:var(--accent-soft)}'
+  + 'body.wideOn .ww-l .row.tap:hover{background:#FAFAFC}body.wideOn .ww-l .row.won,body.wideOn .ww-l .row.won:hover{background:var(--accent-soft)}'
   + '.ww-l .row.won::before,.ww-l .row.won+.row::before{display:none}'
   + '.ww-l .small{font:400 13px/18px var(--font)}'
   /* the right side: a title row for what is open, then its content */
@@ -33,14 +33,16 @@ var wwPicked = {};                                 /* coming send moment -> the 
   + '.ww-r{max-width:1100px;margin:0 auto}'
   + 'body.wideOn .ww-r .lbl{margin:20px 2px 8px}body.wideOn .ww-r .lbl:first-child{margin-top:0}'
   + 'body.wideOn .ww-r .grp{border:1px solid var(--line);border-radius:12px}'
+  /* text boxes and pickers: white on the grey pane, as on the phone's white page */
+  + 'body.wideOn .ww-r .field{background:#fff;box-shadow:inset 0 0 0 1px var(--line)}'
   + 'body.wideOn .ww-r .btns{grid-template-columns:repeat(auto-fit,minmax(180px,max-content))}'
   /* the editor: what it is for on the left, its next send on the right, when the pane is wide enough */
   + '.ww-ed{display:grid;gap:8px 28px;grid-template-columns:minmax(0,1fr);align-items:start}'
   + '@container (min-width:900px){.ww-ed{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}'
-  + '.ww-ed>div{min-width:0}'
+  + '.ww-ed>div{min-width:0}.ww-ed .btns+p.small{text-align:left!important}' /* "Not saved yet." lines up with Save */
   + '.ww-ed .grp div:has(>.wa-bubble){background:#EFEAE2;padding:12px 14px!important;border-top:1px solid var(--line)}'
   /* a coming send: the people on the left, the picked one's message on the right */
-  + '.ww-nx{display:grid;gap:0 20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"list" "chat" "skip";align-items:start}'
+  + '.ww-nx{margin-top:16px;display:grid;gap:0 20px;grid-template-columns:minmax(0,1fr);grid-template-areas:"list" "chat" "skip";align-items:start}'
   + '.ww-nx-l{grid-area:list}.ww-nx-c{grid-area:chat}.ww-nx-s{grid-area:skip}'
   + 'body.wideOn .ww-r .ww-nx-s .lbl:first-child,body.wideOn .ww-r .ww-nx-c .lbl:first-child{margin-top:20px}'
   /* on a wide pane the message stays beside the lists; on a narrow one it comes right after who gets it */
@@ -64,7 +66,6 @@ var wwPicked = {};                                 /* coming send moment -> the 
   + '.ww-num{font-variant-numeric:tabular-nums}'
   /* the overview when nothing is picked */
   + '.ww-ov{max-width:760px;margin:0 auto}'
-  + 'body.wideOn .ww-ov .field{background:#fff;box-shadow:inset 0 0 0 1px var(--line)}'
   + '.ww-test{display:grid;grid-template-columns:minmax(0,320px) auto;gap:8px;justify-content:start}';
   document.body.appendChild(st); })();
 WIDE.sheetW.waMsg = 560;
