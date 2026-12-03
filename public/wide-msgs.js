@@ -50,6 +50,8 @@ var WM_KEYS = { "admin:msgs": 1, chat: 1, shouts7: 1 };
   + '.wm-col{max-width:760px;margin:0 auto}'
   + '.wm-colhd{display:flex;align-items:center;gap:12px;margin:0 2px 14px}.wm-colhd .t{flex:1;font:600 20px/26px var(--font)}'
   + 'body.wideOn .wm-col .card.ann{margin-bottom:12px}'
+  /* the phone's full-width "Send a shout-out" button: button-sized here, on the left under the heading */
+  + 'body.wideOn .wm-col .btns{max-width:320px;margin-left:0;margin-right:auto}'
   /* Notifications: the list, and the settings beside it */
   + '.wm-nt{display:grid;gap:20px;align-items:start;grid-template-columns:minmax(0,1fr)}'
   + '@media (min-width:1200px){.wm-nt.wm-two{grid-template-columns:minmax(0,1fr) 380px}}'
@@ -112,8 +114,11 @@ function wmChat(id){
   var title = c.dm ? dmOther(c) : c.name, ch = chans().filter(function(x){ return x.id === id; })[0];
   var icon = c.dm ? ava(title, 40) : ch ? chIcon(ch) : '<span class="cic" style="background:#8A94A6">' + CH_ICON.team + '</span>';
   var draft = wmDraft[id] || "";
+  /* the phone's own line at the top ("Channel · ...", "Direct message", ...) repeats, less exactly, the title row above it:
+     drop it here. A Thanks chat's line ("Say thanks to anyone on ...") says something new, so it stays. */
+  var pb = ((ph && ph.body) || '').replace(/^<p class="small" style="text-align:center;margin:6px 0 10px">(?:Channel · [^<]*|Direct message|Made from the schedule|Group chat)<\/p>/, '');
   return { cls: "wm-chatp", html: '<div class="wm-chd"><span class="wm-ic">' + icon + '</span><div class="m"><div class="t">' + esc(title) + '</div><div class="s">' + esc(wmChatSub(c)) + '</div></div></div>'
-    + '<div class="wm-msgs" data-wkeep="wm-msgs:' + esc(id) + ':' + n + '" data-wm-msgs="' + esc(id + ":" + n) + '"><div class="wm-in">' + ((ph && ph.body) || '') + '</div></div>'
+    + '<div class="wm-msgs" data-wkeep="wm-msgs:' + esc(id) + ':' + n + '" data-wm-msgs="' + esc(id + ":" + n) + '"><div class="wm-in">' + pb + '</div></div>'
     /* the phone's own "send" form: the app's submit handler reads its first input (name t) */
     + '<form class="wm-compose" data-a="send" data-id="' + esc(id) + '"><div class="wm-cin"><input type="hidden" name="t" value="">'
     + '<textarea id="wmText" data-wm-text="' + esc(id) + '" rows="1" placeholder="Message ' + esc(title) + '" aria-label="Message" autocomplete="off">' + esc(draft) + '</textarea>'
