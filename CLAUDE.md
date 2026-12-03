@@ -18,3 +18,11 @@
 
 - Live app: https://hcc-roster.flat-glade-359b.workers.dev
 - WhatsApp reminders use the official WhatsApp Cloud API (`src/wa.js`); setup is in `docs/whatsapp-setup.md`.
+
+## Access Claude has (cloud environment "RyanCloud")
+
+- **Cloudflare:** an API token is saved as a network secret for `api.cloudflare.com`. Call the API directly; the proxy adds the token. The account is "Info@hyderabadchristiancenter.com's Account" and the Worker is `hcc-roster`.
+- **Google Cloud / Firebase:** the robot `roster-sheets@hcc-roster-sheets.iam.gserviceaccount.com` has Owner on `hcc-follow-up-72300`, the Firebase project behind Roster sign-in. That project is owned by info@hyderabadchristiancenter.com.
+  - Its private key is in the env var `GOOGLE_SA_PRIVATE_KEY`, as one line with literal `\n`. Build a key JSON in `/tmp` (mode 600) and run `gcloud auth activate-service-account`. Delete the file afterwards, and never print the key or commit it.
+  - Unset `CLOUDSDK_AUTH_ACCESS_TOKEN` first, and set `CLOUDSDK_CORE_DISABLE_PROMPTS=1`.
+  - Use `--billing-project=hcc-follow-up-72300` with gcloud, or the header `x-goog-user-project: hcc-follow-up-72300` with REST. The robot's home project has those APIs off.
