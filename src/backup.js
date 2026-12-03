@@ -22,8 +22,8 @@ export const PRE_KEEP_MS = 30 * 864e5;
 export const PART_MAX = 20 * 1024 * 1024;
 export const NOT_BACKED_UP = ["sessionSecret", "handoffs", "backupLast"];
 const PREFIX = "backup:";
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/, PRE_RE = /^pre-restore:\d{10,16}$/;
-/** A copy's name as the API takes it: an India date, or pre-restore:<ms>. */
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/, PRE_RE = /^pre-(restore|remove):\d{10,16}$/;
+/** A copy's name as the API takes it: an India date, pre-restore:<ms>, or pre-remove:<ms> (before a person was removed). */
 export const isBackupName = (s) => typeof s === "string" && (DATE_RE.test(s) || PRE_RE.test(s));
 /** Kept as they are now by a restore (see the top of this file). */
 export const keptOnRestore = (k) => NOT_BACKED_UP.includes(k) || (k.startsWith("wa") && k !== "waCfg");
@@ -80,17 +80,17 @@ export async function listBackups(kv) {
   for (const k of await kvKeys(kv, PREFIX)) {
     const name = k.name.slice(PREFIX.length); if (!isBackupName(name)) continue; // parts are listed under their copy
     const m = k.metadata || {};
-    out.push({ date: name, kind: DATE_RE.test(name) ? "nightly" : "pre-restore", at: m.at || 0, bytes: m.bytes || 0, keys: m.keys || 0, rev: m.rev || 0, ...(m.parts ? { parts: m.parts } : {}) });
+    out.push({ date: name, kind: DATE_RE.test(name) ? "nightly" : name.startsWith("pre-remove:") ? "pre-remove" : "pre-restore", at: m.at || 0, bytes: m.bytes || 0, keys: m.keys || 0, rev: m.rev || 0, ...(m.by ? { by: m.by } : {}), ...(m.parts ? { parts: m.parts } : {}) });
   }
   return out.sort((a, b) => b.at - a.at || (a.date < b.date ? 1 : -1));
 }
 async function dropCopy(kv, name) { for (const k of await kvKeys(kv, PREFIX + name + ":")) await kv.delete(k.name); await kv.delete(PREFIX + name); }
-/** Keeps the newest `keep` nightly copies and the pre-restore copies of the last 30 days. Returns the names dropped. */
+/** Keeps the newest `keep` nightly copies and the pre-restore and pre-remove copies of the last 30 days. Returns the names dropped. */
 export async function pruneBackups(kv, now, keep = KEEP_NIGHTS) {
   const all = await listBackups(kv), gone = [];
   const nightly = all.filter((b) => b.kind === "nightly").sort((a, b) => (a.date < b.date ? 1 : -1));
   for (const b of nightly.slice(keep)) gone.push(b.date);
-  for (const b of all) if (b.kind === "pre-restore" && b.at < now - PRE_KEEP_MS) gone.push(b.date);
+  for (const b of all) if (b.kind !== "nightly" && b.at < now - PRE_KEEP_MS) gone.push(b.date);
   for (const n of gone) await dropCopy(kv, n);
   return gone;
 }
@@ -108,7 +108,7 @@ export async function runBackup(storage, kv, { now = Date.now(), name = istDate(
     for (const k of Object.keys(all)) if (!NOT_BACKED_UP.includes(k)) data[k] = all[k];
     const keys = Object.keys(data).length, rev = data.rev ?? 0;
     const text = JSON.stringify({ roster: "backup", v: 1, date: name, at: now, rev, keys, data });
-    const gz = await gzip(text), meta = { at: now, bytes: gz.byteLength, keys, rev };
+    const gz = await gzip(text), meta = { at: now, bytes: gz.byteLength, keys, rev, ...(by && name.startsWith("pre-remove:") ? { by: String(by).slice(0, 120) } : {}) /* who was removed */ };
     await writeCopy(kv, name, gz, meta, partMax);
     if (prune) await pruneBackups(kv, now);
     const r = { ok: true, date: name, at: now, bytes: gz.byteLength, keys, rev };
@@ -187,7 +187,7 @@ export async function handleBackups(request, env, store, url) {
     if (!isBackupName(name)) return json({ error: "date must be like 2026-12-03" }, 400);
     const gz = await readCopy(kv, name);
     if (!gz) return json({ error: "No backup for " + name }, 404);
-    const file = "roster-backup-" + name.replace("pre-restore:", "before-restore-") + ".json";
+    const file = "roster-backup-" + name.replace("pre-restore:", "before-restore-").replace("pre-remove:", "before-remove-") + ".json";
     return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip")), { headers: { "content-type": "application/json; charset=utf-8", "content-disposition": 'attachment; filename="' + file + '"', "cache-control": "no-store" } });
   }
   if (p === "/api/backups/restore") {

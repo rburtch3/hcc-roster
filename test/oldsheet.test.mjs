@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 
 const src = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8")
   .replace('import { DurableObject } from "cloudflare:workers";', "class DurableObject {}")
-  .replace(/"\.\/(sevenshifts|hub|hubpeople|auth|rename|wa|backup|alerts)\.js"/g, (m, n) => JSON.stringify(new URL("../src/" + n + ".js", import.meta.url).href));
+  .replace(/"\.\/(sevenshifts|hub|hubpeople|auth|rename|remove|wa|backup|alerts)\.js"/g, (m, n) => JSON.stringify(new URL("../src/" + n + ".js", import.meta.url).href));
 const worker = await import("data:text/javascript," + encodeURIComponent(src));
 const { dropOldSheetData } = worker;
 // what src/sheets.js kept (the code is gone; the names are from its last version) and the done flag

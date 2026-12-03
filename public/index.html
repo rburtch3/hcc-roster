@@ -5340,7 +5340,7 @@ SCREENS.backups = function(){ loadBk(); var head = header("Backups");
   if (BK.error) return { head: head, body: '<div class="empty">Couldn\'t load the backups. <button class="btn sm sec" data-a="bkReload">Try again</button></div>' };
   var warn = BKLAST && !BKLAST.ok ? '<div class="card" style="margin-bottom:12px;background:var(--late-soft)"><div class="t" style="color:var(--late)">The last backup didn\'t work</div><div class="small">' + esc(bkWhen(BKLAST.at)) + ': ' + esc(BKLAST.error) + '</div></div>' : '';
   var rows = BK.length ? BK.map(function(b){
-      return '<div class="row bk-row"><div class="m"><div class="t">' + esc(b.kind === "pre-restore" ? "Before a restore" : dShort(b.date)) + '</div><div class="s">' + esc(bkWhen(b.at) + " · " + bkSize(b.bytes)) + '</div></div>'
+      return '<div class="row bk-row"><div class="m"><div class="t">' + esc(b.kind === "pre-restore" ? "Before a restore" : b.kind === "pre-remove" ? "Before removing " + (b.by || "a person") : dShort(b.date)) + '</div><div class="s">' + esc(bkWhen(b.at) + " · " + bkSize(b.bytes)) + '</div></div>'
         + '<a class="btn sm sec" style="text-decoration:none" href="/api/backups/download?date=' + encodeURIComponent(b.date) + '" download>Download</a>'
         + '<button class="btn sm danger" data-a="sheet" data-s="bkRestore" data-id="' + esc(b.date) + '">Restore</button></div>'; }).join("")
     : '<div class="row"><div class="m"><div class="s">No backups yet. The first is made tonight at 2 AM, or tap Back up now.</div></div></div>';
@@ -5372,6 +5372,43 @@ SCREENS["admin:more"] = function(o){ var r = baseAdminMoreBk(o); if (!r || !r.bo
   var adm = row("Admins", "Who can change roles and views", "push", "admins"), bk = row("Backups", bkLine(), "push", "backups");
   r.body = r.body.indexOf(adm) >= 0 ? r.body.replace(adm, adm + bk) : r.body.replace('<div class="lbl">Admins</div><div class="grp">', '<div class="lbl">Admins</div><div class="grp">' + bk);
   return r; };
+
+/* ---------- Removing a person (Dec 3): owner, "add a way to delete people from the system" ----------
+   Admins only, from the bottom of a person's page (phone and laptop). The warning says what goes: the person leaves
+   Team, every team and leader spot, and their services from today on (those spots open up). Past services keep the
+   name. Their phone, email, photo, availability and sign-in link go too. The server saves a copy first (More > Backups,
+   "Before removing ..."), so a Restore undoes it. */
+function rmFacts(p){ var up = S.slots.filter(function(x){ var sv = svc(x.sid); return x.person === p && sv && sv.date >= TODAY; }).length;
+  var teams = Object.keys(POOL).filter(function(t){ return (POOL[t] || []).indexOf(p) >= 0; }), leads = Object.keys(LEADERS).filter(function(t){ return LEADERS[t] === p; });
+  return { up: up, teams: teams, leads: leads }; }
+var basePersonRm = SCREENS.person;
+SCREENS.person = function(o){ var r = basePersonRm(o); if (!r || !r.body || !isAdmin() || S.view !== "admin") return r;
+  var p = o.id; if (!p || everyone().indexOf(p) < 0 || (typeof hubName === "function" && hubName() === p)) return r;
+  r.body += '<div class="btns rm-person" style="margin-top:28px"><button class="btn danger" data-a="sheet" data-s="rmPerson" data-id="' + esc(p) + '">Remove ' + esc(p) + ' from Roster</button></div>';
+  return r; };
+SHEETS.rmPerson = function(o){ var p = o.id, f = rmFacts(p), li = [];
+  li.push("Leaves Team" + (f.teams.length ? " and " + f.teams.join(", ") : "") + ".");
+  if (f.leads.length) li.push("Is no longer the leader of " + f.leads.join(", ") + ".");
+  li.push(f.up ? f.up + (f.up === 1 ? " spot" : " spots") + " from today on open up again." : "Has no services from today on.");
+  li.push("Past services keep the name.");
+  li.push("Their phone, email, photo, availability and sign-in go.");
+  return '<h4>Remove ' + esc(p) + '?</h4><ul class="s" style="margin:6px 0 10px 18px;padding:0">' + li.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>'
+    + '<p class="small">Roster saves a copy first. To undo, go to More, Backups and restore "Before removing ' + esc(p) + '".</p>'
+    + '<div class="btns"><button class="btn danger" data-a="rmPerson" data-id="' + esc(p) + '"' + (rmBusy ? ' disabled' : '') + '>' + (rmBusy ? 'Removing…' : 'Remove ' + esc(p)) + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+var rmBusy = false;
+A.rmPerson = function(d){ var p = d.id; if (rmBusy || !p) return;
+  if (inflight || snapshot() !== lastSaved) { saveNow(); toast("Saving your last change first. Tap Remove again in a moment."); render.same = true; render(); return; }
+  rmBusy = true; render.same = true; render();
+  fetch("/api/person/remove", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: p, confirm: p }) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { s: r.status, j: j }; }); })
+    .then(function(x){ rmBusy = false;
+      if (x.s !== 200 || !x.j.ok) { toast((x.j && x.j.error) || "Couldn't remove " + p + ". Try again."); render.same = true; render(); return; }
+      clearTimeout(saveTimer); loaded = false; S.sheet = null; CONTACTS = null; render();
+      toast(p + " was removed." + (x.j.opened ? " " + x.j.opened + (x.j.opened === 1 ? " spot is" : " spots are") + " open again." : ""));
+      /* off the page of someone who is gone, then reload the roster */
+      var seg = "/person:" + encodeURIComponent(p), path = location.pathname, i = path.indexOf(seg), to = i >= 0 ? path.slice(0, i) + path.slice(i + seg.length) : path;
+      setTimeout(function(){ try { history.replaceState(null, "", to || "/admin/dash"); } catch (e) {} location.reload(); }, 1200); },
+    function(){ rmBusy = false; toast("Couldn't reach Roster. Nobody was removed."); render.same = true; render(); }); };
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }

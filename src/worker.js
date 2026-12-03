@@ -4,6 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./sevenshifts.js";
 import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename } from "./rename.js";
+import { handleRemovePerson } from "./remove.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
 import { BACKUP_CRON, runBackup, restoreBackup, lastBackup, handleBackups } from "./backup.js";
@@ -66,6 +67,8 @@ export class RosterStore extends DurableObject {
   async waQueueTest(to, text) { return waQueueTest(this, to, text); }
   /* nightly backups (src/backup.js): the whole store to KV (BACKUPS), a restore from it, and the last run for the alerts */
   async backupNow(by = "") { return runBackup(this.ctx.storage, this.env.BACKUPS, { now: Date.now(), by }); }
+  /** A copy under its own name (pre-remove:<ms>), not pruned now. */
+  async backupAs(name, by = "") { return runBackup(this.ctx.storage, this.env.BACKUPS, { now: Date.now(), name, prune: false, by }); }
   async backupRestore(name) { return restoreBackup(this.ctx.storage, this.env.BACKUPS, name, { now: Date.now() }); }
   /** { at, ok, error, bytes, date, okAt } of the last backup run, or null if none has run */
   async lastBackup() { return lastBackup(this); }
@@ -543,6 +546,7 @@ async function routeRequest(request, env) {
     }
     const routes = { "/api/state": handleState, "/api/contacts": handleContacts, "/api/emergency": handleEmergency, "/api/cal": handleCal, "/api/numbers": handleNumbers };
     if (url.pathname === "/api/rename") return handleRename(request, store(), env);
+    if (url.pathname === "/api/person/remove") return handleRemovePerson(request, store(), env);
     if (url.pathname === "/api/profile") return handleProfile(request, store(), env);
     if (url.pathname === "/api/photos") return handlePhotos(request, store());
     const h = routes[url.pathname];
