@@ -27,6 +27,8 @@ var WM_SPARE = ["avail", "myReqs"]; /* drawn here too, unless another file regis
   + 'body.wideOn .wm-nav .row.won,body.wideOn .wm-nav .card.won{background:var(--accent-soft)}'
   + 'body.wideOn .wm-nav .row.won .t{color:var(--accent);font-weight:600}'
   + 'body.wideOn .wm-nav .chev{display:none}'
+  /* a long sign-in email wraps instead of running off the list */
+  + 'body.wideOn .wm-nav .m{min-width:0;flex:1}body.wideOn .wm-nav .t,body.wideOn .wm-nav .s{overflow-wrap:anywhere}'
   + 'body.wideOn .wm-nav .card{margin-bottom:12px;padding:12px 14px}'
   + 'body.wideOn .wm-nav .card.tap{cursor:pointer}'
   /* the card at the top (who you are) and the leader's note: smaller than on a phone (their sizes are inline) */
