@@ -107,7 +107,6 @@ function wlEvDraw(){
   var table = WIDE.table({ id: "wl-ev", sort: "date", cols: cols, rows: list, row: function(e){ return { a: "wideSel", s: "eventsAdmin", id: e.id, on: e === cur, title: "Open " + e.title }; } });
   var w = wlEvWhen(cur), svs = svcsOn(cur.date);
   var det = '<div class="wl-det"><div class="wl-hd"><div><h2>' + esc(cur.title) + '</h2><div class="wl-s">' + esc(dLong(cur.date)) + '</div></div><span class="wsp"></span><span class="chip ' + w[1] + '">' + w[0] + '</span></div>'
-    + (cur.note ? '<div class="wl-txt">' + esc(cur.note) + '</div>' : '')
     + '<div class="lbl">Banner</div><div class="evb" style="margin:0"><b>' + esc(cur.title) + '</b>' + (cur.note ? '<span>' + esc(cur.note) + '</span>' : '') + '</div>'
     + '<p class="wl-note">Shows as a banner on that day for leaders and volunteers.</p>'
     + '<div class="lbl">Services that day</div>' + (svs.length ? '<div class="grp wl-items">' + svs.map(function(sv){
@@ -186,6 +185,18 @@ function wlAvailDraw(o, phone){
   var left = '<div class="lbl">Blockout dates</div><p class="wl-sub">You won\'t be scheduled on these days. Leaders are told.</p>' + table;
   return WIDE.page({ title: "Availability", sub: "Dates you can't serve", tools: WIDE.btn("Block out dates", { a: "sheet", s: "blockout" }, { primary: true }),
     body: WIDE.cols([left, right], { n: 2 }) }); }
+
+/* a spot's details opened on a service: the picked spot on the left is brought into view once (later picks on the same
+   service keep the list where it is) */
+var wlSpSeen = null, baseRenderWlists = render;
+render = function(){
+  var out = baseRenderWlists.apply(this, arguments);
+  var pane = WIDE.cur && WIDE.cur.key === "detail" ? app.querySelector('[data-wkeep^="wl-sp:"]') : null;
+  if (!pane) { if (!WIDE.cur || WIDE.cur.key !== "detail") wlSpSeen = null; return out; }
+  if (pane.dataset.wkeep !== wlSpSeen) { wlSpSeen = pane.dataset.wkeep;
+    var r = pane.querySelector(".row.won"); if (r) { var pr = pane.getBoundingClientRect(), rr = r.getBoundingClientRect();
+      if (rr.top < pr.top || rr.bottom > pr.bottom) pane.scrollTop += rr.top - pr.top - Math.round(pane.clientHeight / 3); } }
+  return out; };
 
 wlReg("checklistsAdmin", wlCkDraw, { when: function(){ return on("checklists"); } });
 wlReg("eventsAdmin", wlEvDraw, { when: function(){ return on("events"); } });
