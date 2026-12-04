@@ -1919,7 +1919,7 @@ SCREENS.contacts = function(o){
     + people.map(function(p){ var t = teamsOf(p), l = leadsOf(p);
       return '<div class="trow" data-a="push" data-s="person" data-id="' + esc(p) + '" data-n="' + esc(p.toLowerCase()) + '">' + ava(p, 48) + '<div class="m"><div class="t">' + esc(p) + '</div><div class="s">' + esc((l.length ? "Leads " + l.join(", ") + (t.length ? " · " : "") : "") + (t.join(", ") || (l.length ? "" : "No team yet"))) + '</div></div></div>'; }).join("")
     + '</div><div class="empty" id="teamNone" hidden>No one matches.</div>';
-  return { head: header("Team Members & Ministry Workers", { right: '<button class="ic" data-a="sheet" data-s="addPerson" aria-label="Add a person" style="font-size:30px">+</button>' }), body: body };
+  return { head: header("Team & Workers", { right: /* the phone title; the More row and the laptop page say Team Members & Ministry Workers (owner, Dec 4) */ '<button class="ic" data-a="sheet" data-s="addPerson" aria-label="Add a person" style="font-size:30px">+</button>' }), body: body };
 };
 app.addEventListener("input", function(e){
   if (!e.target || e.target.id !== "teamSearch") return;
