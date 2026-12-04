@@ -1204,7 +1204,7 @@ SCREENS.checklistsAdmin = function(){
   return { head: header("Checklists"), body: '<p class="small" style="margin:0 4px">Volunteers on that team see the list on their serve details and tick items off.</p>' + (S.checklists.length ? body : '<div class="empty">No checklists yet.</div>') + '<div class="btns"><button class="btn" data-a="sheet" data-s="addCk">Add a checklist</button></div>' };
 };
 SCREENS.eventsAdmin = function(){
-  return { head: header("Events"), body: (S.events.length ? '' : '<div class="empty">No events yet.</div>') + S.events.map(function(e){ return '<div class="card" style="margin-bottom:10px"><div class="small">' + dLong(e.date) + '</div><div class="t" style="font:600 17px/22px var(--font)">' + esc(e.title) + '</div><p style="margin:4px 0 0;font-size:15px">' + esc(e.note) + '</p></div>'; }).join("") + '<div class="btns"><button class="btn" data-a="sheet" data-s="addEvent">Add an event</button></div>' };
+  return { head: header("Event Banners"), body: (S.events.length ? '' : '<div class="empty">No events yet.</div>') + S.events.map(function(e){ return '<div class="card" style="margin-bottom:10px"><div class="small">' + dLong(e.date) + '</div><div class="t" style="font:600 17px/22px var(--font)">' + esc(e.title) + '</div><p style="margin:4px 0 0;font-size:15px">' + esc(e.note) + '</p></div>'; }).join("") + '<div class="btns"><button class="btn" data-a="sheet" data-s="addEvent">Add an event</button></div>' };
 };
 
 /* ---------- sheets ---------- */
@@ -1283,7 +1283,7 @@ JUMPS.admin = JUMPS.admin.concat([
   ["Onboarding to-dos", function(){ A.tab({ v: "more" }); push("todosAdmin"); }],
   ["Announce by date", function(){ A.tab({ v: "msgs" }); S.sheet = { s: "announce" }; render(); }],
   ["Shout-out", function(){ A.tab({ v: "more" }); push("person", { id: "Nirupa" }); S.sheet = { s: "shout", id: "Nirupa" }; render(); }],
-  ["Events", function(){ A.tab({ v: "more" }); push("eventsAdmin"); }]
+  ["Event Banners", function(){ A.tab({ v: "more" }); push("eventsAdmin"); }]
 ]);
 JUMPS.vol = JUMPS.vol.concat([
   ["Swap asked of me", function(){ A.tab({ v: "home" }); }],
@@ -1517,7 +1517,7 @@ JUMPS = {
     ["Templates", function(){ var sv = nextSvc(); if (!sv) return; A.openSvc({ id: sv.id }); S.sheet = { s: "templates" }; render(); }],
     ["Checklists", function(){ A.tab({ v: "more" }); push("checklistsAdmin"); }],
     ["Onboarding to-dos", function(){ A.tab({ v: "more" }); push("todosAdmin"); }],
-    ["Events", function(){ A.tab({ v: "more" }); push("eventsAdmin"); }]],
+    ["Event Banners", function(){ A.tab({ v: "more" }); push("eventsAdmin"); }]],
   vol: [["Home", function(){ A.tab({ v: "home" }); }],
     ["Serve details", function(){ myFirst(function(m){ A.tab({ v: "home" }); push("detail", { id: m.id }); }); }],
     ["Can't make it", function(){ myFirst(function(m){ A.tab({ v: "home" }); S.sheet = { s: "cant", id: m.id }; render(); }); }],
@@ -1919,7 +1919,7 @@ SCREENS.contacts = function(o){
     + people.map(function(p){ var t = teamsOf(p), l = leadsOf(p);
       return '<div class="trow" data-a="push" data-s="person" data-id="' + esc(p) + '" data-n="' + esc(p.toLowerCase()) + '">' + ava(p, 48) + '<div class="m"><div class="t">' + esc(p) + '</div><div class="s">' + esc((l.length ? "Leads " + l.join(", ") + (t.length ? " · " : "") : "") + (t.join(", ") || (l.length ? "" : "No team yet"))) + '</div></div></div>'; }).join("")
     + '</div><div class="empty" id="teamNone" hidden>No one matches.</div>';
-  return { head: header("Team", { right: '<button class="ic" data-a="sheet" data-s="addPerson" aria-label="Add a person" style="font-size:30px">+</button>' }), body: body };
+  return { head: header("Team Members & Ministry Workers", { right: '<button class="ic" data-a="sheet" data-s="addPerson" aria-label="Add a person" style="font-size:30px">+</button>' }), body: body };
 };
 app.addEventListener("input", function(e){
   if (!e.target || e.target.id !== "teamSearch") return;
@@ -1974,7 +1974,7 @@ SCREENS.svcRoles = function(){
   var body = '<p class="small" style="margin:12px 0 4px">Tap a team to add or remove positions. Service times are under More &gt; Service times.</p><div class="list7">'
     + Object.keys(ROLES).map(function(t, i){ var per = Object.keys(SVC).filter(function(k){ return (ROLES[t][k] || []).length; }).map(function(k){ return k + " " + ROLES[t][k].length; });
       return '<div class="tpick" data-a="push" data-s="teamRoles" data-id="' + esc(t) + '"><span class="tic" style="background:' + TCOL[i % TCOL.length] + '">' + esc(t.charAt(0)) + '</span><span class="m"><span class="t" style="display:block">' + esc(t) + '</span><span class="s" style="display:block">' + esc(per.join(" · ") || "No positions yet") + ' · ' + (POOL[t] || []).length + ' people</span></span><span class="chev">›</span></div>'; }).join("") + '</div>';
-  return { head: header("Services and roles", { right: '<button class="ic" data-a="sheet" data-s="addTeam" aria-label="Add a team" style="font-size:30px">+</button>' }), body: body };
+  return { head: header("Teams & Roles", { right: '<button class="ic" data-a="sheet" data-s="addTeam" aria-label="Add a team" style="font-size:30px">+</button>' }), body: body };
 };
 SCREENS.teamRoles = function(o){
   var t = o.id, R = ROLES[t] || {};
@@ -5409,6 +5409,69 @@ A.rmPerson = function(d){ var p = d.id; if (rmBusy || !p) return;
       var seg = "/person:" + encodeURIComponent(p), path = location.pathname, i = path.indexOf(seg), to = i >= 0 ? path.slice(0, i) + path.slice(i + seg.length) : path;
       setTimeout(function(){ try { history.replaceState(null, "", to || "/admin/dash"); } catch (e) {} location.reload(); }, 1200); },
     function(){ rmBusy = false; toast("Couldn't reach Roster. Nobody was removed."); render.same = true; render(); }); };
+
+/* ---------- More, rearranged (Dec 4). Owner:
+   "change services and roles to Teams & Roles and move to the top of planning section / remove services section and
+   move service times to 2nd under teams and roles / change team to Team Members & Ministry Workers and move to the top
+   of people section / move add phone numbers, alerts, whatsapp reminders, Notifications to Admin section / Change
+   Events to Event Banners / move signed in sign out to bottom of the more menu / remove your roster name and just add a
+   toggle that says admin serves too".
+   The admin's More is rebuilt from the rows the earlier layers drew (each keeps its own subtitle and what it opens):
+   People, Planning, Admin, then Signed in. A team leader's More gets the same names and the same People order.
+   The laptop More shows this same list on its left. */
+function mrRows(html){ var out = {};
+  /* each row ends at its chev: rows hold no other rows */
+  html.replace(/<div class="row tap"[^>]*data-s="([^"]+)"[^>]*>[\s\S]*?<span class="chev">›<\/span><\/div>/g, function(r, k){ if (!out[k]) out[k] = r; return r; });
+  return out; }
+function mrName(r, from, to){ return r ? r.replace('<div class="t">' + from + '</div>', '<div class="t">' + to + '</div>') : ""; }
+function mrGroup(lbl, rows){ rows = rows.filter(Boolean); return rows.length ? '<div class="lbl">' + lbl + '</div><div class="grp">' + rows.join("") + '</div>' : ""; }
+function mrServe(){ var n = hubName();
+  return '<label class="row tap" id="serveRow"><div class="m"><div class="t">Admin serves too</div><div class="s">' + (n ? "As " + esc(n) + ". Volunteer view shows your serves." : "Off") + '</div></div>'
+    + '<input type="checkbox" class="tog" data-a="serveToggle" aria-label="Admin serves too"' + (n ? ' checked' : '') + '></label>'; }
+var baseAdminMoreMr = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMoreMr(o); if (!r || !r.body || !isAdmin()) return r;
+  var b = r.body, rows = mrRows(b), first = b.indexOf('<div class="lbl">'); if (first < 0) return r;
+  var top = b.slice(0, first), out = mrGroup("On a laptop", [rows.grid]) + mrGroup("People", [mrName(rows.contacts, "Team", "Team Members &amp; Ministry Workers"), rows.invite, rows.blockouts, rows.todosAdmin])
+    + mrGroup("Planning", [mrName(rows.svcRoles, "Services and roles", "Teams &amp; Roles"), rows.svcTimes, rows.notes, rows.templates, rows.checklistsAdmin, mrName(rows.eventsAdmin, "Events", "Event Banners")])
+    + mrGroup("Admin", [rows.accessReqs, rows.admins, rows.backups, rows.phonesAdd, rows.alerts, rows.waAdmin, rows.notifSettings, mrServe()]);
+  var used = ["contacts", "invite", "blockouts", "todosAdmin", "svcRoles", "svcTimes", "notes", "templates", "checklistsAdmin", "eventsAdmin", "accessReqs", "admins", "backups", "phonesAdd", "alerts", "waAdmin", "notifSettings", "signOut", "linkMe", "grid"];
+  var rest = Object.keys(rows).filter(function(k){ return used.indexOf(k) < 0; }).map(function(k){ return rows[k]; }); /* a row added later still shows */
+  if (rest.length) out += mrGroup("More", rest);
+  if (rows.signOut) out += mrGroup("Signed in", [rows.signOut]) + '<p class="small" style="margin:6px 4px 0">Tap to sign out.</p>';
+  r.body = top + out; return r; };
+/* a team leader's More: the same names, Team Members & Ministry Workers first under People */
+var baseLeadMoreMr = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseLeadMoreMr(o); if (!r || !r.body || isAdmin()) return r;
+  var rows = mrRows(r.body), c = rows.contacts;
+  if (c) r.body = r.body.replace(c, "").replace('<div class="lbl">People</div><div class="grp">', '<div class="lbl">People</div><div class="grp">' + mrName(c, "Team", "Team Members &amp; Ministry Workers"));
+  if (rows.eventsAdmin) r.body = r.body.replace(rows.eventsAdmin, mrName(rows.eventsAdmin, "Events", "Event Banners"));
+  return r; };
+/* the card at the top: an admin with no name is just their sign-in, not a way to pick one */
+var baseYouCardMr = typeof youCard === "function" ? youCard : function(){ return ""; }; /* (wa.test runs this part of the page alone) */
+youCard = function(){ if (hubName() || !isAdmin()) return baseYouCardMr();
+  return '<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:12px">' + ava("", 52)
+    + '<div class="m" style="min-width:0"><div class="t" style="font:600 17px/22px var(--font);overflow-wrap:anywhere">' + esc(HUBME.signedInAs || "Admin") + '</div><div class="small">Admin</div></div></div>'; };
+/* the toggle: on asks which name is yours; off lets go of it (and Roster doesn't match you to a name again) */
+var serveBusy = false;
+A.serveToggle = function(d, el){ if (serveBusy) { el.checked = !el.checked; return; }
+  if (el.checked) { S.sheet = { s: "serveAs" }; render(); return; }
+  serveBusy = true;
+  fetch("/api/me", { method: "DELETE", credentials: "same-origin" }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { s: r.status, j: j }; }); })
+    .then(function(x){ serveBusy = false;
+      if (x.s === 200 && x.j.ok) { HUBME.name = ""; hubApply(); S.view = "admin"; toast("Admin doesn't serve now."); } else toast("Couldn't change that. Try again.");
+      render.same = true; render(); }, function(){ serveBusy = false; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
+SHEETS.serveAs = function(){ loadAcc(); var held = function(p){ return ACC && ACC.linked.indexOf(p) >= 0; };
+  return '<h4>Admin serves too</h4><p class="s">Which name is yours on the roster? Volunteer view then shows your own serves.</p>'
+    + '<label class="fl" for="serveName">Your name</label><select class="field" id="serveName"><option value="">Pick your name</option>' + everyone().map(function(p){ return '<option value="' + esc(p) + '">' + esc(p) + (held(p) ? " (someone is signed in as this name)" : "") + '</option>'; }).join("") + '</select>'
+    + '<p class="small">If someone else is signed in as that name, their sign-in stops opening Roster until an admin gives them a name again.</p>'
+    + '<div class="btns"><button class="btn" data-a="serveSave"' + (serveBusy ? ' disabled' : '') + '>' + (serveBusy ? 'Saving…' : 'Save') + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.serveSave = function(){ var n = ((document.getElementById("serveName") || {}).value || ""); if (serveBusy) return;
+  if (!n) { toast("Pick your name."); return; }
+  serveBusy = true; render.same = true; render();
+  postJ("/api/me", { name: n }).then(function(x){ serveBusy = false;
+    if (x.s === 200 && x.j && x.j.name) { HUBME.name = x.j.name; ACC = null; S.sheet = null; hubApply(); toast("Admin serves too, as " + x.j.name + "."); }
+    else toast("Couldn't save that. Try again.");
+    render.same = true; render(); }, function(){ serveBusy = false; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }

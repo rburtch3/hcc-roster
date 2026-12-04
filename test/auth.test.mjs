@@ -287,3 +287,29 @@ test("/__/auth/* is passed to the project's firebaseapp.com address without cook
   assert.equal(r.headers.get("set-cookie"), null);
   assert.equal(await r.text(), "<html>handler</html>");
 });
+
+test("Admin serves too: an admin picks, changes and turns off their name; off stays off; others can't", async () => {
+  const s = mem();
+  await s.putItem("contacts", { Ryan: { email: "info@hyderabadchristiancenter.com" }, Bharat: { phone: "9848012345" } });
+  const c = await signIn(s, OFFICE);
+  let m = await me(s, c);
+  assert.deepEqual([m.admin, m.name, m.how], [true, "Ryan", "match"]);
+  // an admin can change their name (moves it), not 409
+  assert.equal((await ask(s, c, "Bharat")).status, 200);
+  assert.equal((await me(s, c)).name, "Bharat");
+  // off: no name, and the matching email doesn't bring one back
+  const off = await auth.handleMe(withCookie("/api/me", c, { method: "DELETE" }), env, s);
+  assert.equal(off.status, 200);
+  m = await me(s, c);
+  assert.deepEqual([m.name, m.how], ["", "off"]);
+  assert.deepEqual(await s.getItem("hubLinks"), {});
+  assert.deepEqual(await s.getItem("noLink"), { "u-office": true });
+  // on again: picking a name clears the flag
+  assert.equal((await ask(s, c, "Ryan")).status, 200);
+  assert.deepEqual([(await me(s, c)).name, await s.getItem("noLink")], ["Ryan", {}]);
+  // a volunteer can't turn their own name off
+  const v = await signIn(s, { sub: "u-b", phone_number: "+919848012345" });
+  assert.equal((await me(s, v)).name, "Bharat");
+  assert.equal((await auth.handleMe(withCookie("/api/me", v, { method: "DELETE" }), env, s)).status, 403);
+  assert.equal((await me(s, v)).name, "Bharat");
+});

@@ -143,6 +143,9 @@ const last10 = (s) => digits(s).slice(-10);
 export async function rosterNameFor(sess, store) {
   const links = (await store.getItem("hubLinks")) || {};
   if (links[sess.sub]) return { name: links[sess.sub], how: "link" };
+  // an admin turned "Admin serves too" off: no name, and no matching by phone or email either (Dec 4)
+  const off = (await store.getItem("noLink")) || {};
+  if (off[sess.sub]) return { name: "", how: "off" };
   const contacts = (await store.getItem("contacts")) || {};
   const taken = new Set(Object.values(links));
   const ph = sess.phone ? last10(sess.phone) : "", em = (sess.email || "").toLowerCase();

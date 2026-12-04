@@ -112,11 +112,24 @@ export async function handleMe(request, env, store) {
     } catch { return json({ ok: false, error: "Bad JSON" }, 400); }
     if (!name) return json({ ok: false, error: "name" }, 400);
     const links = (await store.getItem("hubLinks")) || {};
-    if (links[sess.sub]) return json({ ok: false, error: "already linked", name: links[sess.sub] }, 409);
-    if (admin) { moveLink(links, sess.sub, name); await store.putItem("hubLinks", links); return json({ ok: true, name }); }
+    // an admin can change their own name ("Admin serves too", Dec 4); everyone else asks once
+    if (links[sess.sub] && !admin) return json({ ok: false, error: "already linked", name: links[sess.sub] }, 409);
+    if (admin) {
+      moveLink(links, sess.sub, name); await store.putItem("hubLinks", links);
+      const off = (await store.getItem("noLink")) || {}; if (off[sess.sub]) { delete off[sess.sub]; await store.putItem("noLink", off); }
+      return json({ ok: true, name });
+    }
     reqs[sess.sub] = { want: name, who: sess.name, email: sess.email || "", phone: sess.phone || "", teams, at: Date.now() };
     await store.putItem("accessReq", reqs);
     return json({ ok: true, asked: name }, 202);
+  }
+  // "Admin serves too" off (Dec 4): admins only. Their sign-in lets go of its name and isn't matched to one again.
+  if (request.method === "DELETE") {
+    if (!admin) return json({ ok: false, error: "Admins only" }, 403);
+    const links = (await store.getItem("hubLinks")) || {};
+    if (links[sess.sub]) { delete links[sess.sub]; await store.putItem("hubLinks", links); }
+    const off = (await store.getItem("noLink")) || {}; off[sess.sub] = true; await store.putItem("noLink", off);
+    return json({ ok: true, name: "" });
   }
   return new Response("Method not allowed", { status: 405 });
 }

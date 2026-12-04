@@ -97,7 +97,7 @@ function wlEvWhen(e){ return e.date === TODAY ? ["Today", "c-acc"] : e.date < TO
 function wlEvDraw(){
   var list = S.events.slice(), cur = null;
   var tools = WIDE.btn("Add an event", { a: "sheet", s: "addEvent" }, { primary: true });
-  if (!list.length) return WIDE.page({ title: "Events", tools: tools, body: WIDE.empty("No events yet.") });
+  if (!list.length) return WIDE.page({ title: "Event Banners", tools: tools, body: WIDE.empty("No events yet.") });
   var cols = [
       { k: "date", label: "Day", sort: function(e){ return e.date; }, html: function(e){ return esc(dShort(e.date)); }, cls: "wnw" },
       { k: "title", label: "Event", sort: function(e){ return e.title; }, html: function(e){ return '<span class="wl-t">' + esc(e.title) + '</span>'; } },
@@ -112,7 +112,7 @@ function wlEvDraw(){
     + '<div class="lbl">Services that day</div>' + (svs.length ? '<div class="grp wl-items">' + svs.map(function(sv){
         return '<div class="row tap" data-a="openSvc" data-id="' + esc(sv.id) + '" tabindex="0" data-wnav><div class="m"><div class="t">' + esc(wlSvcName(sv.svc)) + '</div><div class="s">' + esc(dShort(sv.date)) + (sv.published === false ? ' · not published' : '') + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div>'
       : '<div class="wl-sub">No service that day.</div>') + '</div>';
-  return WIDE.page({ title: "Events", sub: wlPlural(list.length, "event", "events"), tools: tools, fill: true,
+  return WIDE.page({ title: "Event Banners", sub: wlPlural(list.length, "event", "events"), tools: tools, fill: true,
     body: WIDE.panes([{ html: table, key: "wl-ev-list", master: true, cls: "wl-cq" }, { html: det, w: "minmax(360px,1fr)", key: "wl-ev:" + cur.id }]) }); }
 
 /* ---------------- Onboarding to-dos ---------------- */

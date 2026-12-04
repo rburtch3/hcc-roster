@@ -86,7 +86,7 @@ function wpTic(t, cls){ var i = Object.keys(ROLES).indexOf(t); return '<span cla
 function wpServe(e){ return e ? dShort(e.sv.date) + " · " + e.sv.svc : ""; }
 
 /* ---------------- the switch between People, Teams and Availability ---------------- */
-function wpNav(cur){ var it = [["contacts", "People"]]; if (isAdmin()) it.push(["svcRoles", "Teams"]); it.push(["blockouts", "Availability"]);
+function wpNav(cur){ var it = [["contacts", "People"]]; if (isAdmin()) it.push(["svcRoles", "Teams & Roles"]); it.push(["blockouts", "Availability"]);
   return WIDE.seg(it, cur, { a: "wpGo" }); }
 /* opens one of the three in place of what is open now (one step in the trail) */
 A.wpGo = function(d){ if (!d.v || !SCREENS[d.v]) return; S.stack = [{ s: d.v }]; S.sheet = null; render(); var b = document.getElementById("body"); if (b) b.scrollTop = 0; };
@@ -163,7 +163,7 @@ function wpDrawPeople(sel){ if (isAdmin()) { loadContacts(); loadAcc(); }
   var list = '<div class="wp-count">' + (t.n === all ? all + " people" : t.n + " of " + all + " people") + '</div>' + t.html;
   var body = sel != null ? WIDE.panes([{ html: list, key: "wpPeople", master: true, cls: "wp-cq" }, { html: wpPersonPane(sel), w: "min(460px,40vw)", key: "person:" + sel }])
     : WIDE.panes([{ html: list, key: "wpPeople", master: true, cls: "wp-cq" }]);
-  return WIDE.page({ title: "People", sub: scoped() ? "Your teams: " + scoped().join(", ") : "", tools: wpPeopleTools(), bar: wpPeopleBar(), fill: true, body: body }); }
+  return WIDE.page({ title: "Team Members & Ministry Workers", sub: scoped() ? "Your teams: " + scoped().join(", ") : "", tools: wpPeopleTools(), bar: wpPeopleBar(), fill: true, body: body }); }
 
 /* ---------------- Availability ---------------- */
 /* the serves still to come that fall inside a blockout */
@@ -234,7 +234,7 @@ A.wpRmFromTeam = function(d){ if (!isAdmin()) { toast("Ask an admin to change te
   toast(p + " taken off " + t + "."); render.same = true; render(); };
 function wpTeamTools(){ return WIDE.btn("Add a team", { a: "sheet", s: "addTeam" }, { primary: true }); }
 function wpDrawTeams(){ var ts = wpTeams();
-  return WIDE.page({ title: "Teams", sub: ts.length + " teams", tools: wpTeamTools(), bar: wpNav("svcRoles") + '<span class="wsp"></span><span class="small">Service times are under More, Service times.</span>',
+  return WIDE.page({ title: "Teams & Roles", sub: ts.length + " teams", tools: wpTeamTools(), bar: wpNav("svcRoles") + '<span class="wsp"></span><span class="small">Service times are under More, Service times.</span>',
     body: wpTeamTable() + '<p class="small" style="margin:10px 4px 0">Open a team to add or remove its people and positions. Adding a position puts an open spot on every upcoming service of that kind.</p>' }); }
 function wpDrawTeam(t, psel){
   var body = psel != null ? WIDE.panes([{ html: wpTeamDet(t, psel), key: "team:" + t, master: true }, { html: wpPersonPane(psel), w: "min(460px,40vw)", key: "person:" + psel }])
