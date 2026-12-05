@@ -5451,27 +5451,22 @@ var baseYouCardMr = typeof youCard === "function" ? youCard : function(){ return
 youCard = function(){ if (hubName() || !isAdmin()) return baseYouCardMr();
   return '<div class="card" style="display:flex;gap:12px;align-items:center;margin-bottom:12px">' + ava("", 52)
     + '<div class="m" style="min-width:0"><div class="t" style="font:600 17px/22px var(--font);overflow-wrap:anywhere">' + esc(HUBME.signedInAs || "Admin") + '</div><div class="small">Admin</div></div></div>'; };
-/* the toggle: on asks which name is yours; off lets go of it (and Roster doesn't match you to a name again) */
-var serveBusy = false;
+/* the toggle (Dec 5, owner: "turn on admin serves too as Pastor Ryan, but don't make me pick a name, just make it a toggle"):
+   on makes this sign-in Pastor Ryan (added to the people list if missing); off lets go of the name, and Roster doesn't
+   match this sign-in to a name again. */
+var SERVE_AS = "Pastor Ryan", serveBusy = false;
 A.serveToggle = function(d, el){ if (serveBusy) { el.checked = !el.checked; return; }
-  if (el.checked) { S.sheet = { s: "serveAs" }; render(); return; }
-  serveBusy = true;
-  fetch("/api/me", { method: "DELETE", credentials: "same-origin" }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { s: r.status, j: j }; }); })
-    .then(function(x){ serveBusy = false;
-      if (x.s === 200 && x.j.ok) { HUBME.name = ""; hubApply(); S.view = "admin"; toast("Admin doesn't serve now."); } else toast("Couldn't change that. Try again.");
-      render.same = true; render(); }, function(){ serveBusy = false; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
-SHEETS.serveAs = function(){ loadAcc(); var held = function(p){ return ACC && ACC.linked.indexOf(p) >= 0; };
-  return '<h4>Admin serves too</h4><p class="s">Which name is yours on the roster? Volunteer view then shows your own serves.</p>'
-    + '<label class="fl" for="serveName">Your name</label><select class="field" id="serveName"><option value="">Pick your name</option>' + everyone().map(function(p){ return '<option value="' + esc(p) + '">' + esc(p) + (held(p) ? " (someone is signed in as this name)" : "") + '</option>'; }).join("") + '</select>'
-    + '<p class="small">If someone else is signed in as that name, their sign-in stops opening Roster until an admin gives them a name again.</p>'
-    + '<div class="btns"><button class="btn" data-a="serveSave"' + (serveBusy ? ' disabled' : '') + '>' + (serveBusy ? 'Saving…' : 'Save') + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
-A.serveSave = function(){ var n = ((document.getElementById("serveName") || {}).value || ""); if (serveBusy) return;
-  if (!n) { toast("Pick your name."); return; }
-  serveBusy = true; render.same = true; render();
-  postJ("/api/me", { name: n }).then(function(x){ serveBusy = false;
-    if (x.s === 200 && x.j && x.j.name) { HUBME.name = x.j.name; ACC = null; S.sheet = null; hubApply(); toast("Admin serves too, as " + x.j.name + "."); }
-    else toast("Couldn't save that. Try again.");
-    render.same = true; render(); }, function(){ serveBusy = false; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
+  var on2 = el.checked; serveBusy = true;
+  var call = on2 ? postJ("/api/me", { name: SERVE_AS })
+    : fetch("/api/me", { method: "DELETE", credentials: "same-origin" }).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { s: r.status, j: j }; }); });
+  call.then(function(x){ serveBusy = false;
+      if (x.s === 200 && x.j && x.j.ok !== false) {
+        if (on2) { HUBME.name = x.j.name || SERVE_AS; if (everyone().indexOf(HUBME.name) < 0) addPerson(HUBME.name); toast("Admin serves too, as " + HUBME.name + "."); }
+        else { HUBME.name = ""; S.view = "admin"; toast("Admin doesn't serve now."); }
+        ACC = null; hubApply();
+      } else { el.checked = !on2; toast("Couldn't change that. Try again."); }
+      render.same = true; render(); },
+    function(){ serveBusy = false; el.checked = !on2; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }

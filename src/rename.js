@@ -51,3 +51,24 @@ export async function handleRename(request, store, env) {
   }
   return json({ ok: true, rev: r.rev });
 }
+
+/**
+ * Renames from to to once, everywhere (as POST /api/rename does), then sets flag so it never runs again. Skipped (but
+ * flagged) when from isn't on the roster or to already is. For the Worker's heartbeat. Returns true when it renamed.
+ * Dec 5, owner: "turn on admin serves too as Pastor Ryan": the admin's person was "Pastor Ryan Admin".
+ */
+export async function renameOnce(store, from, to, flag) {
+  if (await store.getItem(flag)) return false;
+  const { rev, data: text } = await store.get();
+  if (!text) return false; // no roster yet: try again next time
+  const data = JSON.parse(text), names = namesIn(data);
+  let done = false;
+  if (names.has(from) && !names.has(to)) {
+    const r = await store.put(rev, JSON.stringify(renameDeep(data, from, to)));
+    if (!r.ok) return false; // someone saved at that moment: next heartbeat
+    for (const k of NAMED_ITEMS) { const v = await store.getItem(k); if (v) await store.putItem(k, renameDeep(v, from, to)); }
+    done = true;
+  }
+  await store.putItem(flag, Date.now());
+  return done;
+}

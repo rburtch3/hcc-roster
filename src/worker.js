@@ -3,7 +3,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./sevenshifts.js";
 import { handleSignOut, handleHandoff } from "./hub.js";
-import { handleRename } from "./rename.js";
+import { handleRename, renameOnce } from "./rename.js";
 import { handleRemovePerson } from "./remove.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
@@ -41,6 +41,8 @@ export class RosterStore extends DurableObject {
   async waTick(now = Date.now()) {
     /* once: the removed Google Sheet sync's saved data goes (a failure here never stops the reminders) */
     try { await dropOldSheetData(this); } catch (e) { console.log("Old sheet data not cleared: " + e.message); }
+    /* once (Dec 5): the admin's person "Pastor Ryan Admin" becomes "Pastor Ryan" ("admin serves too as Pastor Ryan") */
+    try { await renameOnce(this, "Pastor Ryan Admin", "Pastor Ryan", "renamedPastorRyan"); } catch (e) { console.log("Pastor Ryan rename not done: " + e.message); }
     return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
   /** Sends a batch of the Cloud API run in progress. A new run sets the alarm first: if this call is cut off mid-batch,
       the alarm carries on with the rest. */

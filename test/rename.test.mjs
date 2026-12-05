@@ -31,3 +31,20 @@ test("admins rename a person everywhere; others can't", async () => {
   assert.equal(st.slots[0].person, "Suresh K"); assert.ok(st.regularBy["Suresh K"]);
   assert.equal(s.items.contacts["Suresh K"].phone, "1"); assert.equal(s.items.photos["Suresh K"], "data:x"); assert.equal(s.items.hubLinks.u1, "Suresh K");
 });
+
+test("renameOnce renames everywhere once, then never again; skips when the new name is taken", async () => {
+  const { renameOnce } = await import("../src/rename.js");
+  const state = { cfg: { people: ["Pastor Ryan Admin", "Bharat"], pool: { Media: ["Pastor Ryan Admin"] }, leaders: {} }, slots: [{ person: "Pastor Ryan Admin" }] };
+  const s = memStore(state, { hubLinks: { u1: "Pastor Ryan Admin" }, contacts: { "Pastor Ryan Admin": { email: "x@y.z" } } });
+  assert.equal(await renameOnce(s, "Pastor Ryan Admin", "Pastor Ryan", "flag"), true);
+  const st = s.state();
+  assert.deepEqual(st.cfg.people, ["Pastor Ryan", "Bharat"]); assert.deepEqual(st.cfg.pool.Media, ["Pastor Ryan"]); assert.equal(st.slots[0].person, "Pastor Ryan");
+  assert.deepEqual(s.items.hubLinks, { u1: "Pastor Ryan" }); assert.ok(s.items.contacts["Pastor Ryan"]);
+  assert.ok(s.items.flag);
+  // flagged: a later "Pastor Ryan Admin" is left alone
+  const s2 = memStore(state, { flag: 1 });
+  assert.equal(await renameOnce(s2, "Pastor Ryan Admin", "Pastor Ryan", "flag"), false); assert.deepEqual(s2.state(), state);
+  // the new name already on the roster: no rename, but flagged
+  const s3 = memStore({ cfg: { people: ["Pastor Ryan Admin", "Pastor Ryan"], pool: {}, leaders: {} } });
+  assert.equal(await renameOnce(s3, "Pastor Ryan Admin", "Pastor Ryan", "flag"), false); assert.deepEqual(s3.state().cfg.people, ["Pastor Ryan Admin", "Pastor Ryan"]); assert.ok(s3.items.flag);
+});
