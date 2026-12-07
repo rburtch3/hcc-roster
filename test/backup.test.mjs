@@ -233,7 +233,7 @@ test("the 2 AM cron (30 20 * * *) backs up and nothing else; every other cron, *
   assert.equal(BACKUP_CRON, "30 20 * * *");
   const cfg = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, ""));
   assert.deepEqual(cfg.triggers.crons, ["*/15 * * * *", "30 20 * * *"]);
-  assert.deepEqual(cfg.kv_namespaces, [{ binding: "BACKUPS", id: "56627cf8a9844da785e127843857b447" }]);
+  assert.deepEqual(cfg.kv_namespaces.find((k) => k.binding === "BACKUPS"), { binding: "BACKUPS", id: "56627cf8a9844da785e127843857b447" });
   // the real nightly run, through the Durable Object
   const s = setup(), w2 = [];
   await worker.default.scheduled({ cron: BACKUP_CRON }, s.env, { waitUntil: (p) => w2.push(p) }); await Promise.all(w2);

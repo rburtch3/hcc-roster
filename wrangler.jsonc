@@ -10,7 +10,7 @@
   // to the backup and every other one to the heartbeat.
   "triggers": { "crons": ["*/15 * * * *", "30 20 * * *"] },
   // Where the nightly backups go (KV namespace "hcc-roster-backups"). wrangler dev uses a local KV in its place.
-  "kv_namespaces": [{ "binding": "BACKUPS", "id": "56627cf8a9844da785e127843857b447" }],
+  "kv_namespaces": [{ "binding": "BACKUPS", "id": "56627cf8a9844da785e127843857b447" }, { "binding": "SUGGEST", "id": "e817f4a02937487dab3b42c229b47ab7" }],
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "durable_objects": { "bindings": [{ "name": "ROSTER", "class_name": "RosterStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RosterStore"] }]

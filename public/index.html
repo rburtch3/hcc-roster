@@ -5433,7 +5433,7 @@ SCREENS["admin:more"] = function(o){ var r = baseAdminMoreMr(o); if (!r || !r.bo
   var b = r.body, rows = mrRows(b), first = b.indexOf('<div class="lbl">'); if (first < 0) return r;
   var top = b.slice(0, first), out = mrGroup("On a laptop", [rows.grid]) + mrGroup("People", [mrName(rows.contacts, "Team", "Team Members &amp; Ministry Workers"), rows.invite, rows.blockouts, rows.todosAdmin])
     + mrGroup("Planning", [mrName(rows.svcRoles, "Services and roles", "Teams &amp; Roles"), rows.svcTimes, rows.notes, rows.templates, rows.checklistsAdmin, mrName(rows.eventsAdmin, "Events", "Event Banners")])
-    + mrGroup("Admin", [rows.accessReqs, rows.admins, rows.backups, rows.phonesAdd, rows.alerts, rows.waAdmin, rows.notifSettings, mrServe()]);
+    + mrGroup("Admin", [rows.accessReqs, rows.admins, rows.backups, rows.phonesAdd, rows.alerts, rows.waAdmin, rows.notifSettings, (typeof sgLine === "function" ? row("Suggested changes", sgLine(), "push", "suggests") : ""), mrServe()]);
   var used = ["contacts", "invite", "blockouts", "todosAdmin", "svcRoles", "svcTimes", "notes", "templates", "checklistsAdmin", "eventsAdmin", "accessReqs", "admins", "backups", "phonesAdd", "alerts", "waAdmin", "notifSettings", "signOut", "linkMe", "grid"];
   var rest = Object.keys(rows).filter(function(k){ return used.indexOf(k) < 0; }).map(function(k){ return rows[k]; }); /* a row added later still shows */
   if (rest.length) out += mrGroup("More", rest);
@@ -5467,6 +5467,90 @@ A.serveToggle = function(d, el){ if (serveBusy) { el.checked = !el.checked; retu
       } else { el.checked = !on2; toast("Couldn't change that. Try again."); }
       render.same = true; render(); },
     function(){ serveBusy = false; el.checked = !on2; toast("Couldn't reach Roster. Try again."); render.same = true; render(); }); };
+
+/* ---------- Suggest a change (Dec 7). Owner: "how can I add comments to things that i want to change in the app so u
+   can fix", then "add it and then have suggested changes to to linear backlog".
+   Admins get a Suggest button on every screen (phone and laptop). It opens a note with the screen it came from; a
+   screenshot can go with it. Roster files it in Linear (HCC Roster, Backlog) through /api/suggest; More > Admin >
+   Suggested changes lists them, with their Linear issue or why they are still waiting. */
+var SG = null, sgBusy = false, sgDraft = "", sgPhoto = "", sgWhere = null;
+(function(){ var st = document.createElement("style"); st.textContent =
+  '#sgBtn{position:absolute;right:14px;z-index:30;display:flex;align-items:center;gap:6px;height:40px;padding:0 14px 0 12px;border:0;border-radius:99px;background:var(--accent);color:#fff;font:600 14px/1 var(--font);box-shadow:0 4px 14px rgba(0,0,0,.18);cursor:pointer}'
+  + '#sgBtn svg{width:18px;height:18px}#sgBtn:active{transform:scale(.97)}'
+  /* on a phone: a small round button (the icon only), so it hides less of the screen */
+  + 'body:not(.wideOn) #sgBtn{width:46px;height:46px;padding:0;justify-content:center}body:not(.wideOn) #sgBtn span{display:none}body:not(.wideOn) #sgBtn svg{width:22px;height:22px}'
+  + '.sg-pic{display:block;max-width:100%;max-height:220px;border-radius:12px;margin:8px 0;box-shadow:inset 0 0 0 1px var(--line)}'
+  + '.sg-where{font:500 13px/18px var(--font);color:var(--muted);margin:2px 4px 8px}';
+  if (document.head) document.head.appendChild(st); })();
+var SG_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/></svg>';
+/* the button sits in the corner of every screen for admins, above the phone's tab bar; not while a sheet is open */
+function sgPlace(){ if (!app || !app.querySelector) return; var b = document.getElementById("sgBtn"), want = isAdmin() && !S.sheet && loaded;
+  if (!want) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement("button"); b.id = "sgBtn"; b.type = "button"; b.setAttribute("data-a", "sgOpen"); b.setAttribute("aria-label", "Suggest a change"); b.innerHTML = SG_ICON + '<span>Suggest</span>'; app.appendChild(b); }
+  var tabs = app.querySelector(".tabs"), wide = document.body.classList.contains("wideOn");
+  b.style.bottom = (!wide && tabs ? tabs.offsetHeight + 12 : 18) + "px"; }
+if (typeof MutationObserver === "function" && app && app.nodeType) new MutationObserver(function(){ if (!document.getElementById("sgBtn") || S.sheet) sgPlace(); }).observe(app, { childList: true });
+/* which screen this is: its title (and on a laptop the setting open on the right) */
+function sgScreen(){ var h = app.querySelector(".hd h3"), sub = app.querySelector(".hd .wsub"), det = app.querySelector(".wm-dh h2");
+  var t = (h ? h.textContent.trim() : "") || (S.stack.length ? S.stack[S.stack.length - 1].s : S.tab[S.view] || ""), x = det ? det.textContent.trim() : sub ? sub.textContent.trim() : "";
+  return (t + (x && x !== t ? " · " + x : "")).slice(0, 120) || "Roster"; }
+A.sgOpen = function(){ sgWhere = { path: location.pathname + location.search, screen: sgScreen(), device: document.body.classList.contains("wideOn") ? "laptop" : "phone" };
+  S.sheet = { s: "suggest" }; render(); setTimeout(function(){ var t = document.getElementById("sgText"); if (t) t.focus(); }, 50); };
+SHEETS.suggest = function(){ var w = sgWhere || { screen: sgScreen() };
+  return '<h4>Suggest a change</h4><div class="sg-where">On: ' + esc(w.screen) + '</div>'
+    + '<label class="fl" for="sgText">What should change?</label><textarea class="field" id="sgText" data-a="sgType" maxlength="4000" placeholder="Say what to change and how it should look or work">' + esc(sgDraft) + '</textarea>'
+    + (sgPhoto ? '<img class="sg-pic" alt="Your screenshot" src="data:image/jpeg;base64,' + sgPhoto + '"><button class="btn sm sec" data-a="sgNoPic">Remove the screenshot</button>'
+      : '<label class="btn sec" style="margin-top:10px;cursor:pointer">Add a screenshot<input type="file" accept="image/*" data-a="sgPic" style="display:none"></label>')
+    + '<p class="small">It goes to the HCC Roster backlog in Linear.</p>'
+    + '<div class="btns"><button class="btn" data-a="sgSend"' + (sgBusy ? ' disabled' : '') + '>' + (sgBusy ? 'Sending…' : 'Send') + '</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+/* the note is kept while you type, so a redraw (a new message, the roster refreshing) doesn't lose it */
+document.addEventListener("input", function(e){ if (e.target && e.target.id === "sgText") sgDraft = e.target.value; });
+A.sgType = function(d, el){ sgDraft = el.value; };
+A.sgNoPic = function(){ sgPhoto = ""; render.same = true; render(); };
+/* a screenshot is made smaller (up to 1600 px, JPEG) before it is sent */
+A.sgPic = function(d, el){ var f = el.files && el.files[0]; if (!f) return; var t = document.getElementById("sgText"); if (t) sgDraft = t.value;
+  if (!/^image\//.test(f.type)) { toast("Pick a picture."); return; }
+  var rd = new FileReader(); rd.onload = function(){ var img = new Image(); img.onload = function(){
+      var k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); var q = 0.82, u = c.toDataURL("image/jpeg", q);
+      while (u.length > 2.6e6 && q > 0.4) { q -= 0.12; u = c.toDataURL("image/jpeg", q); }
+      sgPhoto = u.slice(u.indexOf(",") + 1); render.same = true; render(); };
+    img.onerror = function(){ toast("That picture can't be read."); }; img.src = rd.result; };
+  rd.readAsDataURL(f); };
+A.sgSend = function(){ var t = document.getElementById("sgText"); if (t) sgDraft = t.value; var text = sgDraft.trim(); if (sgBusy) return;
+  if (!text) { toast("Type what should change."); return; }
+  var w = sgWhere || { path: location.pathname, screen: sgScreen(), device: "" };
+  sgBusy = true; render.same = true; render();
+  postJ("/api/suggest", { text: text, path: w.path, screen: w.screen, device: w.device, photo: sgPhoto || undefined }).then(function(x){ sgBusy = false;
+      if (x.s === 200 && x.j && x.j.ok) { var it = x.j.item; sgDraft = ""; sgPhoto = ""; S.sheet = null; SG = null;
+        toast(it.status === "sent" ? "Sent to Linear as " + it.linear + "." : "Saved. It goes to Linear as soon as Linear is connected."); }
+      else toast((x.j && x.j.error) || "Couldn't send it. Try again.");
+      render.same = true; render(); },
+    function(){ sgBusy = false; toast("Couldn't reach Roster. Your note is still here."); render.same = true; render(); }); };
+/* More > Admin > Suggested changes */
+var sgLoading = false;
+function loadSg(){ if (SG || sgLoading || !isAdmin()) return; sgLoading = true;
+  fetch("/api/suggest", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ sgLoading = false; SG = j && Array.isArray(j.items) ? j : { items: [], error: true }; render.same = true; render(); },
+      function(){ sgLoading = false; SG = { items: [], error: true }; render.same = true; render(); }); }
+function sgLine(){ if (!SG) { loadSg(); return "Notes from the Suggest button"; }
+  var w = SG.items.filter(function(x){ return x.status !== "sent"; }).length, n = SG.items.length;
+  return n ? n + (n === 1 ? " note" : " notes") + (w ? " · " + w + " waiting for Linear" : " · all in Linear") : "Notes from the Suggest button"; }
+ADMIN_ONLY.suggests = 1;
+SCREENS.suggests = function(){ loadSg(); var head = header("Suggested changes");
+  if (!SG) return { head: head, body: '<div class="empty">Loading…</div>' };
+  var waiting = SG.items.filter(function(x){ return x.status !== "sent"; }).length;
+  var top = '<p class="small" style="margin:0 4px 10px">Tap Suggest on any screen to send a note. Each one goes to the HCC Roster backlog in Linear.</p>'
+    + (SG.linear === false ? '<div class="card" style="margin-bottom:12px;background:var(--late-soft)"><div class="t" style="color:var(--late)">Linear isn\'t connected yet</div><div class="small">Notes wait here and go to Linear as soon as it is.</div></div>' : '')
+    + (waiting && SG.linear ? '<div class="btns" style="margin:0 0 12px"><button class="btn sec" data-a="sgRetry">Send the ' + waiting + ' waiting to Linear now</button></div>' : '');
+  var rows = SG.items.map(function(x){ var sub = (x.screen || "") + " · " + dShort(new Date(x.at + 330 * 60000).toISOString().slice(0, 10)) + (x.photo ? " · screenshot" : "");
+      var st = x.status === "sent" ? '<span class="chip" style="flex:none;background:var(--ok-soft,#E6F6EC);color:var(--ok)">' + esc(x.linear) + '</span>' : '<span class="chip" style="flex:none;background:var(--late-soft);color:var(--late)">Waiting</span>';
+      var inner = '<div class="m"><div class="t">' + esc((x.text || "").split("\n")[0].slice(0, 90)) + '</div><div class="s">' + esc(sub) + '</div>' + (x.status !== "sent" && x.error ? '<div class="s">' + esc(x.error) + '</div>' : '') + '</div>' + st;
+      return x.status === "sent" && x.url ? '<a class="row tap" style="text-decoration:none;color:inherit" href="' + esc(x.url) + '" target="_blank" rel="noopener">' + inner + '</a>' : '<div class="row">' + inner + '</div>'; }).join("");
+  return { head: head, body: top + '<div class="grp">' + (rows || '<div class="row"><div class="m"><div class="s">No notes yet.</div></div></div>') + '</div>' }; };
+A.sgRetry = function(){ postJ("/api/suggest/retry", {}).then(function(x){ SG = null;
+    toast(x.s === 200 && x.j ? (x.j.sent ? x.j.sent + " sent to Linear." : "Linear didn't take them. Try again later.") : "Couldn't reach Roster."); render.same = true; render(); },
+  function(){ toast("Couldn't reach Roster."); }); };
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }

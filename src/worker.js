@@ -5,6 +5,7 @@ import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./se
 import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename, renameOnce } from "./rename.js";
 import { handleRemovePerson } from "./remove.js";
+import { handleSuggest, suggestRetry } from "./suggest.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
 import { BACKUP_CRON, runBackup, restoreBackup, lastBackup, handleBackups } from "./backup.js";
@@ -43,6 +44,8 @@ export class RosterStore extends DurableObject {
     try { await dropOldSheetData(this); } catch (e) { console.log("Old sheet data not cleared: " + e.message); }
     /* once (Dec 5): the admin's person "Pastor Ryan Admin" becomes "Pastor Ryan" ("admin serves too as Pastor Ryan") */
     try { await renameOnce(this, "Pastor Ryan Admin", "Pastor Ryan", "renamedPastorRyan"); } catch (e) { console.log("Pastor Ryan rename not done: " + e.message); }
+    /* suggested changes still waiting for Linear (src/suggest.js) */
+    try { await suggestRetry(this.env, this); } catch (e) { console.log("Suggestions not sent to Linear: " + e.message); }
     return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
   /** Sends a batch of the Cloud API run in progress. A new run sets the alarm first: if this call is cut off mid-batch,
       the alarm carries on with the rest. */
@@ -549,6 +552,11 @@ async function routeRequest(request, env) {
     const routes = { "/api/state": handleState, "/api/contacts": handleContacts, "/api/emergency": handleEmergency, "/api/cal": handleCal, "/api/numbers": handleNumbers };
     if (url.pathname === "/api/rename") return handleRename(request, store(), env);
     if (url.pathname === "/api/person/remove") return handleRemovePerson(request, store(), env);
+    // suggested changes: saved, then filed in the Linear backlog (admins only)
+    if (url.pathname === "/api/suggest" || url.pathname.startsWith("/api/suggest/")) {
+      const st = store(), w = await whoIs(request, st, env); if (!w.lead) return new Response("Admins only", { status: 403 });
+      return handleSuggest(request, env, st, { email: (w.sess && (w.sess.email || w.sess.phone)) || "", name: w.me });
+    }
     if (url.pathname === "/api/profile") return handleProfile(request, store(), env);
     if (url.pathname === "/api/photos") return handlePhotos(request, store());
     const h = routes[url.pathname];
