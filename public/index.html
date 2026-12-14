@@ -5564,14 +5564,18 @@ var baseRenderLv = typeof render === "function" ? render : function(){}, renderD
 render = function(){
   if (!renderDepth) { var b = document.getElementById("body"); LEAVING = b && typeof curPath === "function" ? { p: curPath(), y: b.scrollTop } : null; }
   renderDepth++; try { return baseRenderLv.apply(this, arguments); } finally { renderDepth--; } };
-var NEWTAB_ACTS = { push: 1, tab: 1, wpGo: 1, wideSel: 1, openSvc: 1 };
+/* links that go to another screen (Dec 14, second pass: the laptop More list, chats, Announcements, the Dashboard's
+   Grid and "more" links). Day picks, filters and sheets stay in this tab. */
+var NEWTAB_ACTS = { push: 1, tab: 1, wpGo: 1, wideSel: 1, openSvc: 1, wmGo: 1, openCh: 1, wmAnn: 1, wdGrid: 1, numsAll: 1 };
 function newTabUrl(el){ if (!el || !el.dataset || !NEWTAB_ACTS[el.dataset.a] || !A[el.dataset.a] || !loaded) return "";
-  var keys = ["view", "tab", "stack", "sheet", "adminSid", "adminDay", "wkDay", "reqsBack", "volSchedMode", "msgTab", "reqFilter"], keep = {}, here = routeOf(), url = "",
+  var keys = ["view", "tab", "stack", "sheet", "adminSid", "adminDay", "wkDay", "reqsBack", "volSchedMode", "msgTab", "reqFilter", "chats"], keep = {}, here = routeOf(), url = "",
+    grid = typeof GRID === "object" && GRID ? { tab: GRID.tab, cur: GRID.cur, end: GRID.end, start: GRID.start } : null, nums = typeof NUMS_ONLY !== "undefined" ? NUMS_ONLY : null,
     realRender = render, flags = [TAB_NAV, UP_NAV], bd = document.getElementById("body"), y = bd ? bd.scrollTop : 0;
   keys.forEach(function(k){ var v = S[k]; keep[k] = Array.isArray(v) ? v.slice() : v && typeof v === "object" && k === "tab" ? Object.assign({}, v) : v; });
   render = function(){}; /* nothing is drawn, so nothing changes on screen or in the address */
   try { A[el.dataset.a](el.dataset, el); url = routeOf(); } catch (e) { url = ""; }
-  finally { render = realRender; TAB_NAV = flags[0]; UP_NAV = flags[1]; keys.forEach(function(k){ S[k] = keep[k]; }); if (bd) bd.scrollTop = y; }
+  finally { render = realRender; TAB_NAV = flags[0]; UP_NAV = flags[1]; keys.forEach(function(k){ S[k] = keep[k]; }); if (bd) bd.scrollTop = y;
+    if (grid) Object.assign(GRID, grid); if (nums !== null) NUMS_ONLY = nums; }
   return url && url !== here ? url : ""; }
 function newTabClick(e){ if (!(e.metaKey || e.ctrlKey || e.button === 1)) return;
   var el = e.target && e.target.closest && e.target.closest("[data-a]"), top = document.getElementById("wtop"); if (!el || !(app.contains(el) || (top && top.contains(el)))) return; /* the laptop top bar is outside #app */
