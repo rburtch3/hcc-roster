@@ -4,6 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./sevenshifts.js";
 import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename, renameOnce } from "./rename.js";
+import { addServiceOnce } from "./addsvc.js";
 import { handleRemovePerson } from "./remove.js";
 import { handleSuggest, suggestRetry } from "./suggest.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
@@ -44,6 +45,8 @@ export class RosterStore extends DurableObject {
     try { await dropOldSheetData(this); } catch (e) { console.log("Old sheet data not cleared: " + e.message); }
     /* once (Dec 5): the admin's person "Pastor Ryan Admin" becomes "Pastor Ryan" ("admin serves too as Pastor Ryan") */
     try { await renameOnce(this, "Pastor Ryan Admin", "Pastor Ryan", "renamedPastorRyan"); } catch (e) { console.log("Pastor Ryan rename not done: " + e.message); }
+    /* once (Dec 14, HYD-186): "Add Tues Cleanup before Sat Cleanup" */
+    try { await addServiceOnce(this, { code: "Tue Cleanup", name: "Tuesday Cleanup", day: 2, like: "Sat Cleanup" }, "addedTueCleanup", now); } catch (e) { console.log("Tue Cleanup not added: " + e.message); }
     /* suggested changes still waiting for Linear (src/suggest.js) */
     try { await suggestRetry(this.env, this); } catch (e) { console.log("Suggestions not sent to Linear: " + e.message); }
     return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }

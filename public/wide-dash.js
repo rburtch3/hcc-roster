@@ -169,7 +169,7 @@ function wdSide(waits){
     h += '<div class="lbl">Onboarding</div><div class="grp wd-g"><div class="row tap" tabindex="0" data-wnav data-a="push" data-s="todosAdmin"><div class="m"><div class="t">' + esc(td.title) + '</div><div class="s">' + dn + ' of ' + need.length + ' have confirmed</div></div></div></div>'; }
   /* quick links: the same places the top bar and More lead to */
   var nreq = wdReqs().length, links = [["Schedule", { a: "tab", v: "sched" }], ["Grid", { a: "tab", v: "grid" }], ["Requests", { a: "tab", v: "reqs" }, nreq || ""], ["Messaging", { a: "tab", v: "msgs" }],
-    ["Team", { a: "push", s: "contacts" }], ["Availability", { a: "push", s: "blockouts" }], ["Service notes", { a: "push", s: "notes" }], ["Invite people", { a: "push", s: "invite" }]];
+    ["Team", { a: "push", s: "contacts" }], ["Team Blockouts", { a: "push", s: "blockouts" }], ["Service notes", { a: "push", s: "notes" }], ["Invite people", { a: "push", s: "invite" }]];
   if (isAdmin()) links.push(["WhatsApp reminders", { a: "push", s: "waAdmin" }]); /* admin only, as in More */
   h += '<div class="lbl">Go to</div><div class="wd-links">' + links.map(function(l){ return '<button' + WIDE.attrs(l[1]) + '>' + esc(l[0]) + (l[2] ? '<span>' + l[2] + '</span>' : '') + '</button>'; }).join("") + '</div>';
   return h; }
@@ -192,7 +192,7 @@ function wdDraw(o, phone){
     { n: wOpen.length, label: "To fill this week", tone: wOpen.length ? "warn" : "ok", d: firstOpen ? { a: "openSvc", id: firstOpen } : null, title: "Open in Schedule" },
     { n: needs.length + nacc, label: "Need you", tone: needs.length + nacc ? "late" : "ok", d: { a: "tab", v: "reqs" }, title: "Open Requests" },
     { n: pubs, label: "To publish", tone: pubs ? "acc" : "ok", d: { a: "tab", v: "grid" }, title: "Open the Grid" },
-    { n: away, label: "Away this week", d: { a: "push", s: "blockouts" }, title: "Availability and blockouts" } ]);
+    { n: away, label: "Away this week", d: { a: "push", s: "blockouts" }, title: "Team Blockouts" } ]);
   var cards = week.length ? '<div class="wd-week">' + WIDE.cols(week.map(function(sv){ return wdSvcCard(sv, !!next && sv.id === next.id); }), { min: 270 }) + '</div>'
     : '<div class="grp">' + WIDE.empty(sc ? "Your teams don't serve in the next 7 days." : "No services in the next 7 days.") + '</div>';
   /* left: what needs you, then the open spots in the weeks after */

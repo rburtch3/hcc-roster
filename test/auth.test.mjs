@@ -12,6 +12,7 @@ const src = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8")
   .replace('"./rename.js"', JSON.stringify(new URL("../src/rename.js", import.meta.url).href))
   .replace('"./remove.js"', JSON.stringify(new URL("../src/remove.js", import.meta.url).href))
   .replace('"./suggest.js"', JSON.stringify(new URL("../src/suggest.js", import.meta.url).href))
+  .replace('"./addsvc.js"', JSON.stringify(new URL("../src/addsvc.js", import.meta.url).href))
   .replace('"./backup.js"', JSON.stringify(new URL("../src/backup.js", import.meta.url).href))
   .replace('"./alerts.js"', JSON.stringify(new URL("../src/alerts.js", import.meta.url).href))
   .replace('"./wa.js"', JSON.stringify(new URL("../src/wa.js", import.meta.url).href));

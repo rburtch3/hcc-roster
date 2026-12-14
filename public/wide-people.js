@@ -1,6 +1,6 @@
 /* Roster: the laptop People and teams (Dec 2).
    Owns the screen keys pushed from More: "contacts" (Team: everyone who serves, by ministry), "person" (one person:
-   { s: "person", id: name }), "blockouts" (Availability and blockouts), "svcRoles" (Services and roles: the teams) and
+   { s: "person", id: name }), "blockouts" (Team Blockouts), "svcRoles" (Services and roles: the teams) and
    "teamRoles" (one team's positions: { s: "teamRoles", id: team }). svcRoles and teamRoles are for admins only
    (ADMIN_ONLY). "person" is also opened from other screens (Dashboard lists, Schedule); WIDE.register's { tabs } option
    limits where its laptop version is drawn.
@@ -86,7 +86,7 @@ function wpTic(t, cls){ var i = Object.keys(ROLES).indexOf(t); return '<span cla
 function wpServe(e){ return e ? dShort(e.sv.date) + " · " + e.sv.svc : ""; }
 
 /* ---------------- the switch between People, Teams and Availability ---------------- */
-function wpNav(cur){ var it = [["contacts", "People"]]; if (isAdmin()) it.push(["svcRoles", "Teams & Roles"]); it.push(["blockouts", "Availability"]);
+function wpNav(cur){ var it = [["contacts", "People"]]; if (isAdmin()) it.push(["svcRoles", "Teams & Roles"]); it.push(["blockouts", "Team Blockouts"]);
   return WIDE.seg(it, cur, { a: "wpGo" }); }
 /* opens one of the three in place of what is open now (one step in the trail) */
 A.wpGo = function(d){ if (!d.v || !SCREENS[d.v]) return; S.stack = [{ s: d.v }]; S.sheet = null; render(); var b = document.getElementById("body"); if (b) b.scrollTop = 0; };
@@ -190,7 +190,7 @@ function wpDrawAvail(sel){ var sc = scoped(), l = comingBlocks().filter(function
     + '<div class="lbl">Services they skip</div>' + tbl2;
   var body = sel != null ? WIDE.panes([{ html: list, key: "wpAway", master: true, cls: "wp-cq" }, { html: wpPersonPane(sel), w: "min(460px,40vw)", key: "person:" + sel }])
     : WIDE.panes([{ html: list, key: "wpAway", master: true, cls: "wp-cq" }]);
-  return WIDE.page({ title: "Availability", sub: l.length ? l.length + " blockout" + (l.length === 1 ? "" : "s") + " coming up" : "No blockouts coming up", bar: wpNav("blockouts") + WIDE.search("wpq", "Find a person"), fill: true, body: body }); }
+  return WIDE.page({ title: "Team Blockouts", sub: l.length ? l.length + " blockout" + (l.length === 1 ? "" : "s") + " coming up" : "No blockouts coming up", bar: wpNav("blockouts") + WIDE.search("wpq", "Find a person"), fill: true, body: body }); }
 
 /* ---------------- Teams (admins) ---------------- */
 function wpTeams(){ return Object.keys(ROLES).concat(Object.keys(POOL)).filter(function(t, i, a){ return a.indexOf(t) === i; }); }

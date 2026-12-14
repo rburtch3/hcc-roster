@@ -16,7 +16,7 @@
      and a warning when the person is away or on two spots at that service.
    - right: the spot picked. Its team's people first, as in Fill a spot: Available, Already serving, Away; a search
      finds anyone else at church. A click on a name is the phone's A.assign (person, confirmed, draft), then the next
-     open spot is picked. "Spot details" opens the phone's own Fill a spot sheet (flag, note, post to Open spots).
+     open spot is picked. "Spot details" opens the phone's own Fill a spot sheet (flag, note).
    A team leader sees and fills only their own teams' spots, as on the phone (onlyMine); admin-only buttons are hidden.
    The spot picked is not in the address: the service and day are (?svc=, ?day=), as on the phone. */
 RosterIn(function(){
@@ -214,7 +214,7 @@ function wsPicker(x, sv){ return wsFull(function(){
     + (fl ? '<div class="wspline"><span class="flag">⚑ ' + esc(fl) + '</span></div>' : '')
     + (on("notes") && x.note ? '<div class="wspline">Note: ' + esc(x.note) + '</div>' : '')
     + (wsWhy(x, sv).length ? '<div class="wsw" style="margin-top:8px">' + esc(wsWhy(x, sv).join(" · ")) + '</div>' : '')
-    + '<div class="wspb">' + WIDE.btn("Spot details", { a: "sheet", s: "fill", id: x.id }, { title: "Flag, note for the volunteer, post to Open spots" })
+    + '<div class="wspb">' + WIDE.btn("Spot details", { a: "sheet", s: "fill", id: x.id }, { title: "Flag and note for the volunteer" })
     + (x.person ? WIDE.btn("Leave open", { a: "clearSlot", id: x.id }) : (typeof spotRemovable === "function" && spotRemovable(x) ? '<button class="gbtn" data-a="rmSpot" data-id="' + esc(x.id) + '" style="color:var(--late)">Remove this spot</button>' : ''))
     + WIDE.btn("Close", { a: "wsSpot", id: x.id }, { title: "Close the picker (Esc)" }) + '</div></div>';
   var hs = on("bids") && !x.person ? hands(x) : [];

@@ -776,7 +776,7 @@ SCREENS["admin:sched"] = function(){
 };
 SCREENS["admin:msgs"] = function(){ return { head: header("Messages", { right: '<button class="ic" data-a="sheet" data-s="announce" aria-label="New announcement">＋</button>' }), body: msgsBody() }; };
 SCREENS["admin:more"] = function(){
-  var body = '<div class="lbl">People</div><div class="grp">' + row("Team", "Everyone who serves, by ministry", "push", "contacts") + row("Availability and blockouts", blockSummary(), "tab", "reqs") + '</div>'
+  var body = '<div class="lbl">People</div><div class="grp">' + row("Team", "Everyone who serves, by ministry", "push", "contacts") + row("Team Blockouts", blockSummary(), "tab", "reqs") + '</div>'
     + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", "Attendance and what happened", "push", "notes") + row("Templates", "Your usual line-ups", "sheet", "templates") + row("Services and roles", Object.keys(SVC).join(", "), "toast", "Services and roles.") + '</div>'
     + '<div class="lbl">Settings</div><div class="grp">' + row("Notifications", "", "push", "notifSettings") + row("HCC Hub home", "", "hub", "") + '</div>';
   return { head: header("More"), body: body };
@@ -808,7 +808,7 @@ SHEETS.fill = function(o){ var x = slot(o.id), sv = svc(x.sid);
   var lab = { free: ["Available","c-ok"], busy: ["Already serving","c-mut"], blocked: ["Blocked out","c-late"], off: ["Doesn't do " + sv.svc, "c-warn"] };
   return '<h4>' + esc(x.role) + '</h4><p class="s">' + dShort(sv.date) + ' · ' + SVC[sv.svc].name + (x.person ? ' · now ' + esc(x.person) : '') + '</p>'
     + '<div class="lbl" style="margin-top:4px">Find who\'s available</div><div class="grp">' + people.map(function(e){ return '<div class="row tap" data-a="assign" data-id="' + x.id + '" data-p="' + esc(e.p) + '"><span class="av' + (e.st === "free" ? '' : ' g') + '">' + initials(e.p) + '</span><div class="m"><div class="t">' + esc(e.p) + (e.p === x.person ? ' ✓' : '') + '</div><div class="s">' + (wk(e.p) ? 'Serving ' + wk(e.p) + (wk(e.p) === 1 ? ' time' : ' times') + ' this week' : lastServedText(e.p, sv)) + '</div></div><span class="chip ' + lab[e.st][1] + '">' + lab[e.st][0] + '</span></div>'; }).join("") + '</div>'
-    + (x.person ? '<div class="btns two"><button class="btn sec" data-a="clearSlot" data-id="' + x.id + '">Leave open</button><button class="btn soft" data-a="toast" data-t="No phone number saved for ' + esc(x.person) + ' yet.">Message ' + esc(x.person) + '</button></div>' : '<div class="btns"><button class="btn soft" data-a="postOpen" data-id="' + x.id + '">Post to Open spots</button></div>'); };
+    + (x.person ? '<div class="btns two"><button class="btn sec" data-a="clearSlot" data-id="' + x.id + '">Leave open</button><button class="btn soft" data-a="toast" data-t="No phone number saved for ' + esc(x.person) + ' yet.">Message ' + esc(x.person) + '</button></div>' : ''); };
 SHEETS.publish = function(){ var sv = svc(S.adminSid), dirty = S.slots.filter(function(x){ return x.dirty; }).length;
   return '<h4>Publish ' + dShort(sv.date) + ' ' + sv.svc + '?</h4><p class="s">' + (dirty ? dirty + ' change' + (dirty > 1 ? 's' : '') + ' since you last published.' : 'Volunteers will see this service.') + '</p>'
     + '<div class="grp"><label class="row tap"><div class="m"><div class="t">Notify changed volunteers</div><div class="s">App notification, plus a WhatsApp message you send</div></div><input type="checkbox" class="tog" checked></label><label class="row tap"><div class="m"><div class="t">Ask everyone to confirm</div></div><input type="checkbox" class="tog" checked></label></div>'
@@ -1161,7 +1161,7 @@ SCREENS["admin:sched"] = function(){
   return { head: header("Schedule", { right: '<button class="ic txt" data-a="sheet" data-s="publish">' + (dirty || !sv.published ? 'Publish' + (dirty ? ' (' + dirty + ')' : '') : '✓') + '</button>' }), body: body };
 };
 SCREENS["admin:more"] = function(){
-  var body = '<div class="lbl">People</div><div class="grp">' + row("Team", "Everyone who serves, by ministry", "push", "contacts") + row("Availability and blockouts", blockSummary(), "tab", "reqs")
+  var body = '<div class="lbl">People</div><div class="grp">' + row("Team", "Everyone who serves, by ministry", "push", "contacts") + row("Team Blockouts", blockSummary(), "tab", "reqs")
     + (on("onboarding") ? row("Onboarding to-dos", "Who has read and confirmed", "push", "todosAdmin") : '') + '</div>'
     + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", on("attendance") ? "Attendance and what happened" : "What happened", "push", "notes")
     + (on("templates") ? row("Templates", S.templates.length + " saved line-ups", "sheet", "templates") : '')
@@ -1222,7 +1222,7 @@ SHEETS.fill = function(o){ var x = slot(o.id), sv = svc(x.sid), pick = on("picke
   if (h.length) out += '<div class="lbl" style="margin-top:4px">Raised their hand</div><div class="grp">' + h.map(function(r){ return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + '</div><div class="s">Asked to serve this spot</div></div><button class="btn sm" data-a="assignHand" data-id="' + r.id + '">Pick</button></div>'; }).join("") + '</div>';
   out += '<div class="lbl"' + (h.length ? '' : ' style="margin-top:4px"') + '>' + (pick ? 'Find who\'s available' : 'Pick someone') + '</div><div class="grp">' + people.map(function(e){ return '<div class="row tap" data-a="assign" data-id="' + x.id + '" data-p="' + esc(e.p) + '"><span class="av' + (!pick || e.st === "free" ? '' : ' g') + '">' + initials(e.p) + '</span><div class="m"><div class="t">' + esc(e.p) + (e.p === x.person ? ' ✓' : '') + '</div>' + (pick ? '<div class="s">' + (wk(e.p) ? 'Serving ' + wk(e.p) + (wk(e.p) === 1 ? ' time' : ' times') + ' this week' : e.st === "blocked" ? 'Blocked out that day' : lastServedText(e.p, sv)) + '</div>' : '') + '</div>' + (pick ? '<span class="chip ' + lab[e.st][1] + '">' + lab[e.st][0] + '</span>' : '') + '</div>'; }).join("") + '</div>';
   if (on("notes")) out += '<label class="fl" for="spotNote">Add note for volunteer</label><input class="field" id="spotNote" placeholder="Like: Kids room A, bring keys" value="' + esc(x.note || "") + '"><div class="btns"><button class="btn sm soft" style="width:100%" data-a="saveSpotNote" data-id="' + x.id + '">Save note</button></div>';
-  out += (x.person ? '<div class="btns two"><button class="btn sec" data-a="clearSlot" data-id="' + x.id + '">Leave open</button><button class="btn soft" data-a="toast" data-t="No phone number saved for ' + esc(x.person) + ' yet.">Message ' + esc(x.person) + '</button></div>' : '<div class="btns"><button class="btn soft" data-a="postOpen" data-id="' + x.id + '">Post to Open spots</button></div>');
+  out += (x.person ? '<div class="btns two"><button class="btn sec" data-a="clearSlot" data-id="' + x.id + '">Leave open</button><button class="btn soft" data-a="toast" data-t="No phone number saved for ' + esc(x.person) + ' yet.">Message ' + esc(x.person) + '</button></div>' : '');
   return out; };
 SHEETS.publish = function(){ var sv = svc(S.adminSid), changed = S.slots.filter(function(x){ return x.dirty && x.sid === sv.id && x.person; }), all = S.slots.filter(function(x){ return x.sid === sv.id && x.person; });
   var told = on("drafts") ? changed : all, names = told.map(function(x){ return x.person; }).filter(function(p, i, a){ return a.indexOf(p) === i; });
@@ -2392,7 +2392,7 @@ visibleReq = function(r){ if (!baseVisReq11(r)) return false; var sc = scoped();
 var baseMore11 = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(){ var sc = scoped(); if (!sc) return baseMore11();
   return { head: header("More"), body: scopeBanner(sc) + '<div class="card"><div class="t">You lead ' + esc(sc.join(", ")) + '</div><div class="small">You can fill spots, answer requests, run your team\'s checklists and to-dos, and message your team. Templates, services and who leads each team stay with admins.</div></div>'
-    + '<div class="lbl">People</div><div class="grp">' + row("Team", "Your team's people", "push", "contacts") + row("Availability and blockouts", blockSummary(), "tab", "reqs")
+    + '<div class="lbl">People</div><div class="grp">' + row("Team", "Your team's people", "push", "contacts") + row("Team Blockouts", blockSummary(), "tab", "reqs")
     + (on("onboarding") ? row("Onboarding to-dos", "Who on your team has read and confirmed", "push", "todosAdmin") : '') + '</div>'
     + '<div class="lbl">Planning</div><div class="grp">' + row("Service notes", on("attendance") ? "Attendance and what happened" : "What happened", "push", "notes")
     + (on("checklists") ? row("Checklists", "Your team's setup lists", "push", "checklistsAdmin") : '') + '</div>'
@@ -3010,6 +3010,8 @@ function stepBy(n){ SKIPPOP++; SKIPAT = Date.now(); history.go(n);
   setTimeout(function(){ if (SKIPPOP && Date.now() - SKIPAT >= 900) { SKIPPOP = 0; syncLater(); } }, 950); }
 function syncLater(){ if (!SYNC_LATER) return; SYNC_LATER = false; syncRoute(); patchNav(); }
 function putStep(r){ HIST[HIDX] = r; HSHEET[HIDX] = null; history.replaceState({ i: HIDX, e: TRAIL }, "", r); saveHist(); }
+/* the screen being left and how far down it was, taken before a tap redraws it (Dec 14): set by the outermost render */
+var LEAVING = null;
 function syncRoute(){
   if (!loaded || location.search.indexOf("handoff=") >= 0) return;
   /* signed out, or waiting for an admin: the address is left alone, so the page you came for is still there
@@ -3038,7 +3040,7 @@ function syncRoute(){
      form opened from a link that closes itself on Save (More then had a ‹ that led back into the saved form) */
   var up = !TAB_NAV && cur != null && cur.split("?")[0].indexOf(r.split("?")[0] + "/") === 0;
   if (UP_NAV || up || sh || (!TAB_NAV && noSeg(cur) === noSeg(r))) { HIST.length = HIDX + 1; putStep(r); return; }
-  HSCROLL[HIDX] = b ? b.scrollTop : 0;
+  HSCROLL[HIDX] = LEAVING && LEAVING.p === cur ? LEAVING.y : b ? b.scrollTop : 0; LEAVING = null;
   HIDX++; HIST.length = HIDX; HSCROLL.length = HIDX; HIST[HIDX] = r; HSHEET[HIDX] = null;
   history.pushState({ i: HIDX, e: TRAIL }, "", r); saveHist(); }
 window.addEventListener("popstate", function(e){
@@ -3508,18 +3510,18 @@ var whoBusy = false, whoAt = 0;
 function whoNow(){ if (whoBusy) return; whoBusy = true; var was = whoKey();
   loadMe().then(function(){ whoBusy = false; whoAt = Date.now(); if (whoKey() !== was) { if (was && whoKey() && HUBME.signedInAs !== was.split("|")[0]) { location.reload(); return; } S.sheet = null; render(); } }, function(){ whoBusy = false; }); }
 document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "visible" && loaded && Date.now() - whoAt > 20000) whoNow(); });
-/* More > Availability and blockouts opened Requests, which lists no blockouts: it has its own list now */
+/* More > Team Blockouts opened Requests, which lists no blockouts: it has its own list now */
 function comingBlocks(){ var sc = scoped(), out = [];
   Object.keys(S.blockouts || {}).forEach(function(p){ if (!p) return; if (sc && !allTeamsOf(p).some(function(t){ return sc.indexOf(t) >= 0; })) return;
     (S.blockouts[p] || []).forEach(function(b){ if (!b.toIso || b.toIso >= TODAY) out.push({ p: p, b: b }); }); });
   return out.sort(function(x, y){ return (x.b.fromIso || "") < (y.b.fromIso || "") ? -1 : 1; }); }
 SCREENS.blockouts = function(){ var l = comingBlocks();
-  return { head: header("Availability and blockouts"), body: '<p class="small" style="margin:0 4px 10px">Dates people have said they can\'t serve. Each person sets their own in More, Availability.</p>'
+  return { head: header("Team Blockouts"), body: '<p class="small" style="margin:0 4px 10px">Dates people have said they can\'t serve. Each person sets their own in More, Availability.</p>'
     + (l.length ? '<div class="grp">' + l.map(function(x){ return '<div class="row tap" data-a="push" data-s="person" data-id="' + esc(x.p) + '">' + ava(x.p, 40) + '<div class="m"><div class="t">' + esc(x.p) + '</div><div class="s">Away ' + esc(x.b.from + (x.b.to && x.b.to !== x.b.from ? " to " + x.b.to : "") + (x.b.reason ? " · " + x.b.reason : "")) + '</div></div><span class="chev">›</span></div>'; }).join("") + '</div>'
       : '<div class="empty">No blockouts coming up.</div>') }; };
 LEAD_ONLY.blockouts = 1;
 var baseAdminMore25 = SCREENS["admin:more"];
-SCREENS["admin:more"] = function(o){ var r = baseAdminMore25(o); if (r && r.body) r.body = r.body.replace(/<div class="row tap" data-a="tab" data-s="reqs" data-t="reqs" data-v="reqs">(<div class="m"><div class="t">Availability and blockouts<\/div>)/, '<div class="row tap" data-a="push" data-s="blockouts">$1'); return r; };
+SCREENS["admin:more"] = function(o){ var r = baseAdminMore25(o); if (r && r.body) r.body = r.body.replace(/<div class="row tap" data-a="tab" data-s="reqs" data-t="reqs" data-v="reqs">(<div class="m"><div class="t">Team Blockouts<\/div>)/, '<div class="row tap" data-a="push" data-s="blockouts">$1'); return r; };
 /* fill a spot: "Message <name>" always said no phone number was saved. Admins get the person's WhatsApp, or a way to
    add the number; team leaders (who don't see phone numbers) don't get the button. */
 var baseFill25 = SHEETS.fill;
@@ -5551,6 +5553,31 @@ SCREENS.suggests = function(){ loadSg(); var head = header("Suggested changes");
 A.sgRetry = function(){ postJ("/api/suggest/retry", {}).then(function(x){ SG = null;
     toast(x.s === 200 && x.j ? (x.j.sent ? x.j.sent + " sent to Linear." : "Linear didn't take them. Try again later.") : "Couldn't reach Roster."); render.same = true; render(); },
   function(){ toast("Couldn't reach Roster."); }); };
+
+/* ---------- Back keeps your place; Cmd or Ctrl click opens a new tab (Dec 14) ----------
+   HYD-189, owner: "When I go into admin menus, and go back, it scrolls to top on the page in back". The trail saved how
+   far down a screen was only after the next screen had been drawn, so it always saved the top. Each tap now notes the
+   screen and how far down it was before the redraw; going back puts you there again.
+   HYD-185, owner: "cmd or ctrl click on menu bar or link should open a new tab". A Cmd, Ctrl or middle click on a tab,
+   a menu row or a screen link works out where the tap would go, without going there, and opens that in a new tab. */
+var baseRenderLv = typeof render === "function" ? render : function(){}, renderDepth = 0; /* (wa.test runs this part of the page alone) */
+render = function(){
+  if (!renderDepth) { var b = document.getElementById("body"); LEAVING = b && typeof curPath === "function" ? { p: curPath(), y: b.scrollTop } : null; }
+  renderDepth++; try { return baseRenderLv.apply(this, arguments); } finally { renderDepth--; } };
+var NEWTAB_ACTS = { push: 1, tab: 1, wpGo: 1, wideSel: 1, openSvc: 1 };
+function newTabUrl(el){ if (!el || !el.dataset || !NEWTAB_ACTS[el.dataset.a] || !A[el.dataset.a] || !loaded) return "";
+  var keys = ["view", "tab", "stack", "sheet", "adminSid", "adminDay", "wkDay", "reqsBack", "volSchedMode", "msgTab", "reqFilter"], keep = {}, here = routeOf(), url = "",
+    realRender = render, flags = [TAB_NAV, UP_NAV], bd = document.getElementById("body"), y = bd ? bd.scrollTop : 0;
+  keys.forEach(function(k){ var v = S[k]; keep[k] = Array.isArray(v) ? v.slice() : v && typeof v === "object" && k === "tab" ? Object.assign({}, v) : v; });
+  render = function(){}; /* nothing is drawn, so nothing changes on screen or in the address */
+  try { A[el.dataset.a](el.dataset, el); url = routeOf(); } catch (e) { url = ""; }
+  finally { render = realRender; TAB_NAV = flags[0]; UP_NAV = flags[1]; keys.forEach(function(k){ S[k] = keep[k]; }); if (bd) bd.scrollTop = y; }
+  return url && url !== here ? url : ""; }
+function newTabClick(e){ if (!(e.metaKey || e.ctrlKey || e.button === 1)) return;
+  var el = e.target && e.target.closest && e.target.closest("[data-a]"), top = document.getElementById("wtop"); if (!el || !(app.contains(el) || (top && top.contains(el)))) return; /* the laptop top bar is outside #app */
+  var url = newTabUrl(el); if (!url) return;
+  e.preventDefault(); e.stopPropagation(); window.open(url, "_blank", "noopener"); }
+if (typeof document !== "undefined" && document.addEventListener) { document.addEventListener("click", newTabClick, true); document.addEventListener("auxclick", newTabClick, true); }
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
