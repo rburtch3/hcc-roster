@@ -1,0 +1,62 @@
+# Roster handoff
+
+Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec 2026.
+
+## Where things are
+
+- Repo `rburtch3/hcc-roster`. `main` is live; pushing to `main` deploys through Cloudflare Workers Builds.
+- Cloudflare Worker `hcc-roster` on "Info@hyderabadchristiancenter.com's Account".
+  Live: https://roster.hyderabadchristiancenter.com and https://hcc-roster.flat-glade-359b.workers.dev
+- Data: one Durable Object (`RosterStore`). Workers KV holds nightly backups (`BACKUPS`) and suggestion
+  screenshots (`SUGGEST`).
+- Sign-in: Firebase project `hcc-follow-up-72300` (Google and SMS). Roles are kept in Roster, not in HCC Hub.
+- Change requests: Linear, team HYD, project "HCC Roster". The bug button in the app files them there.
+
+## How the app is built
+
+- `public/index.html` is one script. Later features are added as "layers" near the end of the file: a
+  layer keeps the old function (`var baseX = SCREENS[k]`) and wraps it. New layers go just before
+  `Promise.all([load(), loadMe()])`.
+- `public/wide-*.js` are the laptop views. The laptop top bar (`#wtop`) sits outside `#app`.
+- `src/worker.js`: routes, the Durable Object and the cron. The 15-minute cron runs one-off data fixes, then
+  WhatsApp reminders, then the notice that reminders went out. The 20:30 UTC cron makes the nightly backup.
+
+## What Roster does
+
+- **Schedule**: services by date; team leaders fill spots; admins publish. An admin can cancel a published
+  service and bring it back.
+- **Requests**: volunteers ask for cover or a swap. A swap goes to the teammate first, then the leader
+  approves. The volunteer can stop a swap before the teammate answers.
+- **Team Blockouts**: people mark dates they are away. Reminders skip them.
+- **Invites**: an admin sends a person a sign-in invite from that person's page.
+- **WhatsApp reminders** (`src/wa.js`, setup in `docs/whatsapp-setup.md`): official Cloud API. After a run,
+  admins and team leaders get one `roster_alert` summary: how many were sent and who was not, with why.
+- **Alerts** (`src/alerts.js`): sign-in, reminder or save errors go to admins on WhatsApp.
+- **Backups** (`src/backup.js`): every night, 30 kept, restore from More > Backups. Removing a person saves a
+  copy first.
+- **Suggest a change** (`src/suggest.js`): needs the Worker secret `LINEAR_API_KEY`.
+- **HCC Hub link** (`src/hubpeople.js`): the Hub sends people to `/hub/people`.
+
+## Testing and going live
+
+1. Work on a branch. Run `npm test`, then the browser tests (Playwright against `wrangler dev`).
+2. When every test passes: save the current `main` as a branch `good-YYYY-MM-DD[x]`, then push to `main`.
+3. Check the live app.
+
+## Rolling back
+
+Each go-live saved the `main` from before as a `good-*` branch, for example `good-2026-12-14b`. To roll back,
+push that branch to `main`:
+
+```bash
+git push origin origin/good-2026-12-14b:main --force-with-lease
+```
+
+The newest rollback branches are listed with `git branch -r | grep good`.
+
+## Still open (Dec 2026)
+
+- Retire the old `hcc-rota` Worker and repo (ask Ryan before deleting anything).
+- Test SMS and email sign-in on real phones.
+- Roster data ends 31 Jan 2027: extend it in the app or import from the Sheet.
+- Add volunteer phone numbers so reminders reach everyone.
