@@ -5,6 +5,7 @@ import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./se
 import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename, renameOnce } from "./rename.js";
 import { addServiceOnce } from "./addsvc.js";
+import { waNotice } from "./wanotice.js";
 import { handleRemovePerson } from "./remove.js";
 import { handleSuggest, suggestRetry } from "./suggest.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
@@ -55,7 +56,9 @@ export class RosterStore extends DurableObject {
   async waKick(fresh) { if (fresh) await this.ctx.storage.setAlarm(Date.now() + 60_000); await this.waPump(); }
   /* a run that just finished also sets the alarm: alarm() then starts the next moment that is due (a run of 20 or fewer
      finishes in one batch, and without this the next moment waited for the heartbeat) */
-  async waPump() { const r = await waContinue(this, this.env); if (r.more || r.finished) await this.ctx.storage.setAlarm(Date.now() + 60_000); else await this.ctx.storage.deleteAlarm(); }
+  async waPump() { const r = await waContinue(this, this.env); if (r.more || r.finished) await this.ctx.storage.setAlarm(Date.now() + 60_000); else await this.ctx.storage.deleteAlarm();
+    /* a run that just finished: the admins and team leaders hear what went out (src/wanotice.js, HYD-194) */
+    if (r.finished) { try { await waNotice(this, this.env); } catch (e) { console.log("Reminder notice not sent: " + e.message); } } }
   /* when a run has finished, the next moment that is due starts about a minute later, without waiting for the heartbeat */
   async alarm() { await this.waPump(); const r = await this.getItem("waRun"); if (!r || !r.pending || !r.pending.length) await this.waTick(Date.now()); }
   /* the admin's sends: now, again to the failed, and a test */

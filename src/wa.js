@@ -295,10 +295,16 @@ export function waDueGroup(state, contacts, cfg, group, log = {}, appUrl = "", n
   const rules = new Map((opts.rules || cfg.rules).map((r) => [r.id, r])), times = (state && state.cfg && state.cfg.services) || {}, settings = (state && state.settingsBy) || {};
   const sv = new Map(((state && state.services) || []).filter(Boolean).map((s) => [s.id, s])), bySid = new Map();
   for (const p of group.pairs) { if (!bySid.has(p.sid)) bySid.set(p.sid, []); bySid.get(p.sid).push(p); }
-  const by = new Map(), draft = new Set();
+  const by = new Map(), draft = new Set(), off = new Map();
+  /* HYD-194 (Dec 16), owner: "don't msg ppl who have blackout dates or when services are canceled" */
+  const blocks = (state && state.blockouts) || {};
+  const away = (p, date) => (Array.isArray(blocks[p]) ? blocks[p] : []).some((b) => b && b.fromIso && date >= b.fromIso && date <= (b.toIso || b.fromIso));
   for (const x of (state && state.slots) || []) {
     const ps = x && bySid.get(x.sid); if (!ps || !x.person || x.status === "declined" || x.status === "open") continue;
     if (opts.names && !opts.names.includes(x.person)) continue;
+    const s0 = sv.get(x.sid);
+    if (s0 && s0.canceled) { if (!off.has(x.person)) off.set(x.person, "service cancelled"); continue; }
+    if (away(x.person, (s0 && s0.date) || ps[0].date)) { off.set(x.person, "away (blockout)"); continue; }
     const mine = ps.filter((p) => { const r = rules.get(p.ruleId); return !r || !r.teams.length || r.teams.includes(x.team); }); if (!mine.length) continue;
     if (x.dirty === true) { draft.add(x.person); continue; } /* changed and not published yet */
     if (!by.has(x.person)) by.set(x.person, []);
@@ -328,6 +334,7 @@ export function waDueGroup(state, contacts, cfg, group, log = {}, appUrl = "", n
     items.push({ ...it, dates: sh.dates, serves: sh.lines, params: sh.params, tpl: sh.tpl });
   }
   for (const name of [...draft].sort()) if (!by.has(name)) skipped.push({ name, why: "not published yet" });
+  for (const name of [...off.keys()].sort()) if (!by.has(name) && !draft.has(name)) skipped.push({ name, why: off.get(name) });
   return { key: group.key, at: group.at, items, skipped };
 }
 

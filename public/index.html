@@ -5561,9 +5561,27 @@ A.sgRetry = function(){ postJ("/api/suggest/retry", {}).then(function(x){ SG = n
    HYD-185, owner: "cmd or ctrl click on menu bar or link should open a new tab". A Cmd, Ctrl or middle click on a tab,
    a menu row or a screen link works out where the tap would go, without going there, and opens that in a new tab. */
 var baseRenderLv = typeof render === "function" ? render : function(){}, renderDepth = 0; /* (wa.test runs this part of the page alone) */
+/* HYD-195 (Dec 16), owner: "clicking checklist, goes into menu fine. back button scrolls more menu to the top instead of
+   at checklist area". On the owner's iPhone, back still landed at the top. Two more guards: a redraw of the screen that
+   is already showing keeps your place (only a sheet opening or closing on it, or new data, changed); and after a step
+   back, the place is put back again over the next moments, because Safari on iPhone can drop a scroll position set
+   right after the screen is drawn. A touch or a wheel stops it, so it never fights you. */
+var SHOWN = null, SCROLL_HAND = 0;
+function screenKey(){ try { return routeOf().replace(/([?&])sheet=[^&]*&?/, "$1").replace(/[?&]$/, ""); } catch (e) { return null; } }
 render = function(){
-  if (!renderDepth) { var b = document.getElementById("body"); LEAVING = b && typeof curPath === "function" ? { p: curPath(), y: b.scrollTop } : null; }
-  renderDepth++; try { return baseRenderLv.apply(this, arguments); } finally { renderDepth--; } };
+  var top = !renderDepth, b0 = top ? document.getElementById("body") : null, y0 = b0 ? b0.scrollTop : 0, same = false;
+  if (top) { LEAVING = b0 && typeof curPath === "function" ? { p: curPath(), y: y0 } : null; same = SHOWN != null && screenKey() === SHOWN; }
+  renderDepth++;
+  try { return baseRenderLv.apply(this, arguments); }
+  finally { renderDepth--;
+    if (top) { SHOWN = screenKey(); var b1 = document.getElementById("body"); if (same && y0 && b1 && b1 !== b0 && b1.scrollTop === 0) b1.scrollTop = y0; } } };
+function holdScroll(y){ var hand = SCROLL_HAND;
+  [0, 60, 200, 450].forEach(function(ms){ setTimeout(function(){ var b = document.getElementById("body");
+    if (b && hand === SCROLL_HAND && Math.abs(b.scrollTop - y) > 2) b.scrollTop = y; }, ms); }); }
+if (typeof window !== "undefined" && window.addEventListener) {
+  ["touchstart", "wheel", "keydown"].forEach(function(t){ window.addEventListener(t, function(){ SCROLL_HAND++; }, { passive: true, capture: true }); });
+  /* after the page's own step back (registered earlier, so it has already drawn the screen and set the place) */
+  window.addEventListener("popstate", function(){ var y = (typeof HSCROLL !== "undefined" && HSCROLL[HIDX]) || 0; if (y) holdScroll(y); }); }
 /* links that go to another screen (Dec 14, second pass: the laptop More list, chats, Announcements, the Dashboard's
    Grid and "more" links). Day picks, filters and sheets stay in this tab. */
 var NEWTAB_ACTS = { push: 1, tab: 1, wpGo: 1, wideSel: 1, openSvc: 1, wmGo: 1, openCh: 1, wmAnn: 1, wdGrid: 1, numsAll: 1 };
@@ -5582,6 +5600,32 @@ function newTabClick(e){ if (!(e.metaKey || e.ctrlKey || e.button === 1)) return
   var url = newTabUrl(el); if (!url) return;
   e.preventDefault(); e.stopPropagation(); window.open(url, "_blank", "noopener"); }
 if (typeof document !== "undefined" && document.addEventListener) { document.addEventListener("click", newTabClick, true); document.addEventListener("auxclick", newTabClick, true); }
+
+/* ---------- Cancel a service (Dec 16, HYD-194) ----------
+   Owner: "don't msg ppl who have blackout dates or when services are canceled". A published service can now be
+   cancelled from the admin Schedule: it stays on the roster with its spots (so it can be brought back), shows as
+   cancelled, drops off volunteers' serves, and gets no WhatsApp reminders (src/wa.js). People blocked out that day get
+   none either. */
+if (typeof WA_WHY === "object" && WA_WHY) { WA_WHY["service cancelled"] = "Service cancelled"; WA_WHY["away (blockout)"] = "Away: blocked out that day"; }
+var baseSchedCx = SCREENS["admin:sched"] || function(){ return null; };
+SCREENS["admin:sched"] = function(o){ var r = baseSchedCx(o), sv = svc(S.adminSid); if (!r || !r.body || !sv || !isAdmin() || S.stack.length) return r;
+  var nm = esc((SVC[sv.svc] && SVC[sv.svc].name) || sv.svc);
+  if (sv.canceled) r.body = '<div class="card" style="border:1.5px solid var(--late,#C2410C);margin-bottom:12px"><div class="t" style="font:600 16px/22px var(--font);color:var(--late,#C2410C)">' + nm + ' is cancelled</div>'
+    + '<p class="small" style="margin:4px 0 10px">Volunteers don\'t see it as a serve, and nobody gets a WhatsApp reminder for it.</p><button class="btn sm soft" data-a="uncancelSvc">Bring it back</button></div>' + r.body;
+  else if (sv.published && sv.date >= TODAY) r.body += '<div class="btns mt"><button class="btn sm sec" style="width:100%" data-a="sheet" data-s="cancelSvc">Cancel this service</button></div>';
+  return r; };
+SHEETS.cancelSvc = function(){ var sv = svc(S.adminSid); if (!sv) return '';
+  var nm = esc((SVC[sv.svc] && SVC[sv.svc].name) || sv.svc), n = S.slots.filter(function(x){ return x.sid === sv.id && x.person; }).length;
+  return '<h4>Cancel ' + esc(dShort(sv.date)) + ' ' + nm + '?</h4><p class="s">Nobody on it gets a WhatsApp reminder, and it drops off volunteers\' serves. The ' + n + ' people on it stay on the roster, so you can bring it back.</p>'
+    + '<p class="small">Tell the team yourself, with an announcement in Messaging.</p>'
+    + '<div class="btns"><button class="btn danger" data-a="cancelSvc">Cancel the service</button><button class="btn sec" data-a="closeSheet">Keep it</button></div>'; };
+A.cancelSvc = function(){ var sv = svc(S.adminSid); S.sheet = null; if (!sv || !isAdmin()) { render(); return; }
+  sv.canceled = true; toast(dShort(sv.date) + " " + ((SVC[sv.svc] && SVC[sv.svc].name) || sv.svc) + " is cancelled. No reminders go out for it."); render.same = true; render(); };
+A.uncancelSvc = function(){ var sv = svc(S.adminSid); if (!sv || !isAdmin()) return; delete sv.canceled;
+  toast(dShort(sv.date) + " " + ((SVC[sv.svc] && SVC[sv.svc].name) || sv.svc) + " is back on."); render.same = true; render(); };
+/* volunteers: a cancelled service is not a serve */
+if (typeof mine === "function") { var baseMineCx = mine; /* (wa.test runs this part of the page alone) */
+  mine = function(){ return baseMineCx().filter(function(x){ var v = svc(x.sid); return !(v && v.canceled); }); }; }
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
