@@ -19,7 +19,7 @@ export function renameDeep(v, from, to) {
 }
 
 /** Everyone the roster knows by name. */
-function namesIn(data) {
+export function namesIn(data) {
   const cfg = (data && data.cfg) || {}, s = new Set(Array.isArray(cfg.people) ? cfg.people : []);
   for (const list of Object.values(cfg.pool || {})) if (Array.isArray(list)) list.forEach((p) => s.add(p));
   for (const p of Object.values(cfg.leaders || {})) if (typeof p === "string" && p) s.add(p);

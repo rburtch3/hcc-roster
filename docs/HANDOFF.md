@@ -59,4 +59,5 @@ The newest rollback branches are listed with `git branch -r | grep good`.
 
 - Retire the old `hcc-rota` Worker and repo (ask Ryan before deleting anything).
 - Test SMS and email sign-in on real phones.
-- Add volunteer phone numbers so reminders reach everyone.
+- Phone numbers (HYD-42, Dec 17): the Sheet's numbers were filled in once by `src/phonefill.js` from the Worker
+  secret `PHONE_FILL` (deleted after it ran). Who still has no number: the Dashboard's "No WhatsApp number" list.
