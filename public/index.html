@@ -5685,6 +5685,97 @@ A.autofill = function(d, el){ if (d && d.t === "copy") return baseAutofillSk(d, 
       if (pick) { x.person = pick; x.status = "confirmed"; x.dirty = true; n++; } });
     S.sheet = null; toast(n ? "Filled " + n + " spot" + (n > 1 ? "s" : "") + " with people who are free. Check, then publish." : "No one free for the open spots."); render.same = true; render(); }); };
 
+/* ---------- Role job cards (Dec 17, HYD-178) ----------
+   "Each role (position) gets a job card the volunteer sees for their slot: key tasks, rehearsal time, why the role
+   matters to the bigger purpose, and any files." cfg.cards keeps them: { team: { position: { tasks, time, why,
+   files: [{ label, url }] } } }. Admins and that team's leaders write one from a spot's Fill sheet (phone and laptop)
+   or from Teams & Roles; the server puts anyone else's change back and keeps only text and http(s) links
+   (src/cards.js tidies the same way). The volunteer sees it on Serve details and from Open spots. An empty card shows
+   nothing. Text is escaped; a link opens in a new tab. */
+/* ---------- job card rule ---------- */
+var JC_LIM = { tasks: 2000, time: 200, why: 1000, label: 100, url: 500, files: 10 };
+function jcLinkOk(u){ return typeof u === "string" && /^https?:\/\/[^\s<>"']+$/i.test(u.trim()) && u.trim().length <= JC_LIM.url; }
+function jcTxt(v, n){ return typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim().slice(0, n) : ""; }
+function jcClean(c){ if (!c || typeof c !== "object" || Array.isArray(c)) return null;
+  var out = {}, tasks = jcTxt(c.tasks, JC_LIM.tasks), time = jcTxt(c.time, JC_LIM.time).replace(/\s+/g, " "), why = jcTxt(c.why, JC_LIM.why);
+  if (tasks) out.tasks = tasks; if (time) out.time = time; if (why) out.why = why;
+  var files = (Array.isArray(c.files) ? c.files : []).filter(function(f){ return f && typeof f === "object" && jcLinkOk(f.url); }).slice(0, JC_LIM.files)
+    .map(function(f){ return { label: jcTxt(f.label, JC_LIM.label).replace(/\s+/g, " ") || f.url.trim(), url: f.url.trim() }; });
+  if (files.length) out.files = files;
+  return Object.keys(out).length ? out : null; }
+/* "Setlist https://drive.google.com/…" (one per line): the first http(s) address is the link, the rest its name */
+function jcParseFiles(text){ return String(text || "").split(/\n/).map(function(l){ var m = /https?:\/\/[^\s<>"']+/i.exec(l); if (!m) return null;
+    var label = (l.slice(0, m.index) + " " + l.slice(m.index + m[0].length)).replace(/^[\s\-–—:|•*]+|[\s\-–—:|•*]+$/g, "").replace(/\s+/g, " ");
+    return { label: label, url: m[0] }; }).filter(Boolean); }
+function jcTasks(t){ return String(t || "").split(/\n/).map(function(l){ return l.replace(/^\s*(?:[-–•*]|\d+[.)])\s*/, "").trim(); }).filter(Boolean); }
+/* ---------- end of the job card rule ---------- */
+(function(){ var st = document.createElement("style"); st.textContent =
+  '.jcard{margin-top:14px}.jcard .jch{text-transform:uppercase;letter-spacing:.06em;font:600 13px/18px var(--font);color:var(--muted)}'
+  + '.jcard .jcs{margin-top:10px}.jcard .jcs b{display:block;font:600 14px/20px var(--font)}.jcard .jcs p{margin:2px 0 0;white-space:pre-line;overflow-wrap:anywhere}'
+  + '.jcard ul{margin:4px 0 0;padding-left:20px}.jcard li{margin:2px 0;overflow-wrap:anywhere}'
+  + '.jcard .jcf{display:flex;flex-direction:column;gap:6px;margin-top:4px}.jcard .jcf a{color:var(--accent);font-weight:500;overflow-wrap:anywhere}'
+  + '.jcl{background:none;border:0;padding:0;margin:0;color:var(--accent);font:500 14px/20px var(--font);cursor:pointer;text-decoration:underline}'
+  + '.jcbar{margin:6px 4px 0}';
+  document.head.appendChild(st); })();
+function jcAll(){ return (S.cfg && S.cfg.cards) || {}; }
+function jcGet(team, role){ var t = jcAll()[team]; return jcClean(t && t[role]); }
+function jcCan(team){ return skillsCan(team); }
+function jcCardHtml(team, role, title){ var c = jcGet(team, role); if (!c) return '';
+  var h = '<div class="card jcard"><div class="jch">' + esc(title || "Job card · " + role) + '</div>';
+  if (c.time) h += '<div class="jcs"><b>Rehearsal and arrive</b><p>' + esc(c.time) + '</p></div>';
+  var ts = jcTasks(c.tasks); if (ts.length) h += '<div class="jcs"><b>Key tasks</b><ul>' + ts.map(function(t){ return '<li>' + esc(t) + '</li>'; }).join("") + '</ul></div>';
+  if (c.why) h += '<div class="jcs"><b>Why it matters</b><p>' + esc(c.why) + '</p></div>';
+  if (c.files) h += '<div class="jcs"><b>Files</b><div class="jcf">' + c.files.map(function(f){ return '<a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.label) + '</a>'; }).join("") + '</div></div>';
+  return h + '</div>'; }
+function jcEditBtn(team, role){ if (!jcCan(team)) return '';
+  return '<button class="jcl" data-a="jobEdit" data-k="' + esc(team) + '" data-v="' + esc(role) + '">' + (jcGet(team, role) ? 'Edit job card' : 'Add a job card') + '</button>'; }
+/* Serve details: the card under the time (and, for an admin or the team's leader, a way to change it) */
+var baseDetailJc = SCREENS.detail;
+SCREENS.detail = function(o){ var r = baseDetailJc(o), x = o && slot(o.id); if (!r || !r.body || !x) return r;
+  var box = jcCardHtml(x.team, x.role, x.person === ME ? "Your job card · " + x.role : null) + (S.view === "admin" && jcCan(x.team) ? '<p class="small jcbar">' + jcEditBtn(x.team, x.role) + '</p>' : '');
+  if (!box) return r; var i = r.body.indexOf('<div class="lbl">Serving with</div>');
+  r.body = i >= 0 ? r.body.slice(0, i) + box + r.body.slice(i) : r.body + box; return r; };
+/* Open spots: "Job card" beside a position that has one */
+var basePoolJc = SCREENS["vol:pool"];
+SCREENS["vol:pool"] = function(o){ var r = basePoolJc(o); if (!r || !r.body || typeof openFor !== "function") return r;
+  var open = openFor(ME), n = 0; /* the rows are drawn in openFor's order */
+  r.body = r.body.replace(/(<div class="row"><div class="m"><div class="t">[\s\S]*?<\/div><div class="s">[\s\S]*?<\/div>)(<\/div>)/g, function(m, a, b){ var x = open[n++];
+    if (!x || !jcGet(x.team, x.role)) return m;
+    return a + '<div style="margin-top:2px"><button class="jcl" data-a="jobView" data-k="' + esc(x.team) + '" data-v="' + esc(x.role) + '">Job card</button></div>' + b; });
+  return r; };
+A.jobView = function(d){ if (!d || !d.k || !d.v) return; S.sheet = { s: "jobView", k: d.k, v: d.v }; render.same = true; render(); };
+SHEETS.jobView = function(o){ var h = jcCardHtml(o.k, o.v, o.v + " · " + o.k); if (!h) return '';
+  return h.replace('<div class="card jcard">', '<div class="jcard" style="margin-top:0">') + '<div class="btns"><button class="btn sec" data-a="closeSheet">Close</button></div>'; };
+/* the editor: admins, and a team's leaders for their own team */
+SHEETS.jobEdit = function(o){ var t = o.k, r = o.v; if (!t || !r || !jcCan(t)) return ''; var c = jcGet(t, r) || {};
+  return '<h4>Job card: ' + esc(r) + '</h4><p class="s">' + esc(t) + '. Volunteers in this position see it on their serve. Leave it all empty to take the card away.</p>'
+    + '<label class="fl" for="jcTime">Rehearsal and arrive time</label><input class="field" id="jcTime" maxlength="' + JC_LIM.time + '" placeholder="Arrive 8:30, soundcheck 8:45" value="' + esc(c.time || "") + '">'
+    + '<label class="fl" for="jcTasks">Key tasks (one per line)</label><textarea class="field" id="jcTasks" rows="5" maxlength="' + JC_LIM.tasks + '" placeholder="Switch on the desk and mics&#10;Line check with the band">' + esc(c.tasks || "") + '</textarea>'
+    + '<label class="fl" for="jcWhy">Why it matters</label><textarea class="field" id="jcWhy" rows="3" maxlength="' + JC_LIM.why + '" placeholder="How this role helps people meet God on Sunday">' + esc(c.why || "") + '</textarea>'
+    + '<label class="fl" for="jcFiles">Files and links (one per line: name, then the link)</label><textarea class="field" id="jcFiles" rows="3" placeholder="Setlist https://drive.google.com/…">' + esc((c.files || []).map(function(f){ return (f.label && f.label !== f.url ? f.label + " " : "") + f.url; }).join("\n")) + '</textarea>'
+    + '<div class="btns"><button class="btn" data-a="saveJob" data-k="' + esc(t) + '" data-v="' + esc(r) + '">Save</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.jobEdit = function(d){ if (!d || !d.k || !d.v) return; if (!jcCan(d.k)) { toast("Only an admin or a " + d.k + " leader can change this."); render(); return; }
+  S.sheet = { s: "jobEdit", k: d.k, v: d.v }; render.same = true; render(); };
+A.saveJob = function(d){ var t = d.k, r = d.v; if (!t || !r || !jcCan(t)) { S.sheet = null; render(); return; }
+  var val = function(id){ var el = document.getElementById(id); return el ? el.value : ""; };
+  var raw = jcParseFiles(val("jcFiles")), bad = val("jcFiles").split(/\n/).filter(function(l){ return l.trim() && !/https?:\/\/\S/i.test(l); }).length;
+  var c = jcClean({ tasks: val("jcTasks"), time: val("jcTime"), why: val("jcWhy"), files: raw });
+  if (!S.cfg) S.cfg = {}; var all = S.cfg.cards = S.cfg.cards || {}, m = all[t] = all[t] || {};
+  if (c) m[r] = c; else delete m[r]; if (!Object.keys(m).length) delete all[t]; if (!Object.keys(all).length) delete S.cfg.cards;
+  S.sheet = null; toast((c ? "Job card saved for " + r + "." : "Job card taken away from " + r + ".") + (bad ? " A line without an http(s) link was left out." : "")); render.same = true; render(); };
+/* where admins and leaders work on a position: the spot's Fill sheet, and Teams & Roles */
+var baseFillJc = SHEETS.fill;
+SHEETS.fill = function(o){ var h = baseFillJc(o), x = o && slot(o.id); if (!h || !x || !jcCan(x.team)) return h;
+  var b = '<p class="small jcbar">' + jcEditBtn(x.team, x.role) + '</p>', i = h.indexOf("</h4>");
+  return i >= 0 ? h.slice(0, i + 5) + b + h.slice(i + 5) : h + b; };
+var baseTeamRolesJc = SCREENS.teamRoles;
+SCREENS.teamRoles = function(o){ var r = baseTeamRolesJc(o), t = o && o.id; if (!r || !r.body || !t || !jcCan(t)) return r;
+  r.body = r.body.replace(/(<span class="t">)([\s\S]*?)(<\/span><\/span>)(<button class="btn sm sec" style="width:auto;padding:0 14px" data-a="rmRole" data-id="[^"]*" data-v="[^"]*" data-p="(\d+)">)/g, function(m, a, mid, c, btn){
+    var role = (/data-v="([^"]*)" data-p="(\d+)"/.exec(btn) || []), k = role[1] && unesc(role[1]), list = k && ROLES[t] && ROLES[t][k], name = list && list[+role[2]];
+    if (!name) return m; return a + mid + c + '<button class="btn sm sec" style="width:auto;padding:0 14px;margin-right:6px" data-a="jobEdit" data-k="' + esc(t) + '" data-v="' + esc(name) + '">' + (jcGet(t, name) ? 'Job card' : 'Add job card') + '</button>' + btn; });
+  return r; };
+function unesc(s){ return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"); }
+
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });

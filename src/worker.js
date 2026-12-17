@@ -9,6 +9,7 @@ import { phoneFillOnce } from "./phonefill.js";
 import { extendDaily } from "./extend.js";
 import { waNotice } from "./wanotice.js";
 import { handleRemovePerson } from "./remove.js";
+import { cleanCards } from "./cards.js";
 import { handleSuggest, suggestRetry } from "./suggest.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
@@ -160,6 +161,8 @@ export async function handleState(request, store, env) {
     if (!who.lead && !who.me) return json({ ok: false, reason: "signin" }, 401);
     const kept = await guardAvailability(request, store, data, who);
     const held = await guardRoster(request, store, data, who);
+    // Job cards (HYD-178): only text and http(s) links are kept
+    if (data.cfg && typeof data.cfg === "object" && "cards" in data.cfg) { const c = cleanCards(data.cfg.cards); if (Object.keys(c).length) data.cfg.cards = c; else delete data.cfg.cards; }
     await keepFeat(store, data);
     delete data.pinHash; // the leader PIN is retired: admins sign in
     const r = await store.put(body.rev, JSON.stringify(data));
@@ -235,8 +238,9 @@ export async function guardRoster(request, store, data, who) {
     if (same(cfg[k], nc[k])) continue;
     // Positions (cfg.roles) are admin set-up since Dec 2: a leader adds a spot to one service, not to every one.
     // Position skills (HYD-180), cfg.skills = { team: { person: [position] } }: like the lists, per team.
-    if ((k === "pool" || k === "skills") && myTeams.size && nc[k] && typeof nc[k] === "object") {
-      const a = cfg[k] || {}, b = nc[k]; // a team leader changes only their own teams' lists and skills
+    // Job cards (HYD-178), cfg.cards = { team: { position: card } }: the same, per team.
+    if ((k === "pool" || k === "skills" || k === "cards") && myTeams.size && nc[k] && typeof nc[k] === "object") {
+      const a = cfg[k] || {}, b = nc[k]; // a team leader changes only their own teams' lists, skills and job cards
       for (const t of new Set([...Object.keys(a), ...Object.keys(b)])) if (!myTeams.has(t) && !same(a[t], b[t])) putBack(b, t, a);
       continue;
     }

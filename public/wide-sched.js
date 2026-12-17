@@ -215,6 +215,7 @@ function wsPicker(x, sv){ return wsFull(function(){
     + (on("notes") && x.note ? '<div class="wspline">Note: ' + esc(x.note) + '</div>' : '')
     + (wsWhy(x, sv).length ? '<div class="wsw" style="margin-top:8px">' + esc(wsWhy(x, sv).join(" · ")) + '</div>' : '')
     + '<div class="wspb">' + WIDE.btn("Spot details", { a: "sheet", s: "fill", id: x.id }, { title: "Flag and note for the volunteer" })
+    + (typeof jcCan === "function" && jcCan(x.team) ? WIDE.btn(jcGet(x.team, x.role) ? "Job card" : "Add job card", { a: "jobEdit", k: x.team, v: x.role }, { title: "What " + x.role + " volunteers do (HYD-178)" }) : '')
     + (x.person ? WIDE.btn("Leave open", { a: "clearSlot", id: x.id }) : (typeof spotRemovable === "function" && spotRemovable(x) ? '<button class="gbtn" data-a="rmSpot" data-id="' + esc(x.id) + '" style="color:var(--late)">Remove this spot</button>' : ''))
     + WIDE.btn("Close", { a: "wsSpot", id: x.id }, { title: "Close the picker (Esc)" }) + '</div></div>';
   var hs = on("bids") && !x.person ? hands(x) : [];
