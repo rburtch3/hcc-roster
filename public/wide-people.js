@@ -160,7 +160,8 @@ function wpPersonPane(p){ var ph = WIDE.phone("person", { s: "person", id: p });
 
 function wpDrawPeople(sel){ if (isAdmin()) { loadContacts(); loadAcc(); }
   var serves = wpServes(), t = wpTable(serves, sel), all = wpPeople().length;
-  var list = '<div class="wp-count">' + (t.n === all ? all + " people" : t.n + " of " + all + " people") + '</div>' + t.html;
+  var list = (typeof intBlock === "function" ? intBlock(intMyTeams(), { wide: 1 }) : '') /* areas of interest (HYD-182) */
+    + '<div class="wp-count">' + (t.n === all ? all + " people" : t.n + " of " + all + " people") + '</div>' + t.html;
   var body = sel != null ? WIDE.panes([{ html: list, key: "wpPeople", master: true, cls: "wp-cq" }, { html: wpPersonPane(sel), w: "min(460px,40vw)", key: "person:" + sel }])
     : WIDE.panes([{ html: list, key: "wpPeople", master: true, cls: "wp-cq" }]);
   return WIDE.page({ title: "Team Members & Ministry Workers", sub: scoped() ? "Your teams: " + scoped().join(", ") : "", tools: wpPeopleTools(), bar: wpPeopleBar(), fill: true, body: body }); }
@@ -221,6 +222,7 @@ function wpTeamDet(t, psel){ var pool = (POOL[t] || []).slice().sort(function(x,
     + others.map(function(p){ return '<option value="' + esc(p) + '">' + esc(p) + '</option>'; }).join("") + '</select>'
     + '<button class="btn sm" data-a="wpAddToTeam" data-id="' + esc(t) + '">Add</button></div></div>'
     + '<p class="small" style="margin:8px 4px 0">Taking someone off a team keeps the serves they already have.</p>';
+  ppl = (typeof intBlock === "function" ? intBlock([t], { wide: 1 }) : '') + ppl; /* areas of interest (HYD-182), above the people */
   var pos = WIDE.phone("teamRoles", { s: "teamRoles", id: t }).body;
   return '<div class="wp-cq"><div class="wp-thd">' + wpTic(t, "tic") + '<div><b>' + esc(t) + '</b><span>' + (LEADERS[t] ? 'Led by ' + esc(LEADERS[t]) + ' · ' : '') + pool.length + ' people · ' + wpOpenSpots(t) + ' open spots coming up</span></div></div>'
     + '<div class="wp-team"><div>' + ppl + '</div><div class="wp-pos"><div class="lbl">Positions</div>' + pos.replace(/^\s*<div class="lbl">/, '<div class="lbl sm">').replace(/<div class="lbl">/g, '<div class="lbl sm">') + '</div></div></div>'; }

@@ -5776,6 +5776,95 @@ SCREENS.teamRoles = function(o){ var r = baseTeamRolesJc(o), t = o && o.id; if (
   return r; };
 function unesc(s){ return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&"); }
 
+/* ---------- Areas of interest (Dec 17, HYD-182) ----------
+   "When a new person joins Roster, ask them to pick the ministry areas they want to serve in. Leaders see these
+   interests and can place people on teams from them." The choices are Roster's own teams, plus an optional note.
+   S.interestsBy = { name: { teams: [team], note, skipped, at } }. Asked once, the first time a signed-in person with
+   nothing saved opens Roster ("Skip for now" or closing the sheet saves a skip, so it isn't asked again); they change
+   it any time from Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team
+   yet" (Team & Workers on a phone; People and each team on a laptop) adds a person to a team in one tap, the same
+   change as Edit teams. The server keeps each person's interests their own (an admin can change anyone's). */
+/* ---------- interests rule ---------- */
+function intWants(all, p, teams){ var e = all && all[p], a = e && Array.isArray(e.teams) ? e.teams : []; return a.filter(function(t){ return teams.indexOf(t) >= 0; }); }
+function intWaitingIn(all, pool, leader, t, teams){ return Object.keys(all || {}).filter(function(p){ return (pool || []).indexOf(p) < 0 && p !== leader && intWants(all, p, teams).indexOf(t) >= 0; })
+  .sort(function(x, y){ return x.toLowerCase() < y.toLowerCase() ? -1 : 1; }); }
+function intAsk(all, me, linked, teams){ return !!me && linked && !(all && all[me]) && teams.length > 0; }
+/* ---------- end of the interests rule ---------- */
+function intAll(){ return S.interestsBy && typeof S.interestsBy === "object" && !Array.isArray(S.interestsBy) ? S.interestsBy : {}; }
+function intTeamsAll(){ return withAllTeams(function(){ return Object.keys(POOL).concat(Object.keys(ROLES)).filter(function(t, i, a){ return a.indexOf(t) === i; }); }); }
+function intOf(p){ var e = intAll()[p]; return e && typeof e === "object" ? e : null; }
+function intTeams(p){ return intWants(intAll(), p, intTeamsAll()); }
+function intCanEdit(p){ return isAdmin() || (!!ME && p === ME && hubName() === ME); }
+function intWaiting(t){ return withAllTeams(function(){ return intWaitingIn(intAll(), POOL[t], LEADERS[t], t, intTeamsAll()); }); }
+function intMyTeams(){ return isAdmin() ? intTeamsAll().filter(function(t){ return !!(ALLTEAMS ? ALLTEAMS.p : POOL)[t]; }) : (scoped() || []); }
+function intTic(t){ var i = intTeamsAll().indexOf(t); return '<span class="tic" style="background:' + TCOL[(i < 0 ? 0 : i) % TCOL.length] + '">' + esc(t.charAt(0)) + '</span>'; }
+/* the sheet: the person's own pick (or an admin's for them) */
+SHEETS.interests = function(o){ var p = o.id; if (!p || !intCanEdit(p)) return ''; var e = intOf(p) || {}, mine = p === ME, on = allTeamsOf(p);
+  var ts = intTeamsAll().filter(function(t){ return on.indexOf(t) < 0; }), picked = intTeams(p);
+  return '<h4>' + esc(o.first ? (on.length ? "Anywhere else you'd like to serve?" : "Where would you like to serve?") : mine ? "Areas you'd like to serve in" : p + "'s areas of interest") + '</h4>'
+    + '<p class="s">' + esc(o.first ? (on.length ? "Would you like to serve on another team too? Tick any you'd like. Leaders see this and can add you." : "Welcome to Roster! Tick the teams you'd like to serve on. Your team leaders see this and can add you.") : (mine ? "Tick the teams you'd like to serve on." : "The teams " + p + " would like to serve on.") + " Leaders see this and can add " + (mine ? "you" : "them") + " to a team.") + '</p>'
+    + (on.length ? '<p class="small" style="margin:0 0 4px">' + esc((mine ? "You're" : p + " is") + " already on " + on.join(", ") + ".") + '</p>' : '')
+    + '<div class="tlist">' + ts.map(function(t){ var pos = teamPositions(t);
+      return '<label class="tpick">' + intTic(t) + '<span class="m"><span class="t" style="display:block">' + esc(t) + '</span>' + (pos.length ? '<span class="s" style="display:block">' + esc(pos.slice(0, 4).join(", ") + (pos.length > 4 ? " and " + (pos.length - 4) + " more" : "")) + '</span>' : '') + '</span><input type="checkbox" name="intTeam" value="' + esc(t) + '"' + (picked.indexOf(t) >= 0 ? ' checked' : '') + '></label>'; }).join("") + '</div>'
+    + '<label class="fl" for="intNote">Something else? (optional)</label><input class="field" id="intNote" maxlength="300" autocomplete="off" placeholder="Like: I play the drums" value="' + esc(e.note || "") + '">'
+    + '<div class="btns"><button class="btn" data-a="intSave" data-id="' + esc(p) + '">Save</button><button class="btn sec" data-a="' + (o.first ? 'intSkip' : 'closeSheet') + '">' + (o.first ? 'Skip for now' : 'Cancel') + '</button></div>'; };
+A.intOpen = function(d){ var p = d && d.id; if (!p || !intCanEdit(p)) { toast("Only " + (p || "they") + " or an admin can change this."); render(); return; } S.sheet = { s: "interests", id: p }; render.same = true; render(); };
+A.intSave = function(d){ var p = d && d.id; if (!p || !intCanEdit(p)) { S.sheet = null; render(); return; }
+  var picked = Array.prototype.map.call(app.querySelectorAll('input[name="intTeam"]:checked'), function(i){ return i.value; });
+  var n = document.getElementById("intNote"), note = n ? (n.value || "").replace(/\s+/g, " ").trim().slice(0, 300) : "", mine = p === ME;
+  if (!S.interestsBy || typeof S.interestsBy !== "object") S.interestsBy = {};
+  var e = { teams: picked, at: TODAY }; if (note) e.note = note; if (!picked.length && !note) e.skipped = true; S.interestsBy[p] = e;
+  S.sheet = null; toast(picked.length || note ? (mine ? "Thanks! Your leaders can see where you'd like to serve." : p + "'s interests saved.") : "Saved. You can pick areas any time from Your profile."); render.same = true; render(); };
+A.intSkip = function(){ if (ME && hubName() === ME && !intOf(ME)) { if (!S.interestsBy || typeof S.interestsBy !== "object") S.interestsBy = {}; S.interestsBy[ME] = { teams: [], skipped: true, at: TODAY }; }
+  S.sheet = null; toast("No problem. You can pick areas any time from More, Your profile."); render.same = true; render(); };
+var baseCloseSheetInt = A.closeSheet;
+A.closeSheet = function(d, el){ if (S.sheet && S.sheet.s === "interests" && S.sheet.first) return A.intSkip(); return baseCloseSheetInt(d, el); };
+/* adding someone to a team they asked for: the same change as ticking the team in Edit teams (setTeams) */
+A.intAdd = function(d){ var p = d && d.id, t = d && d.k; if (!p || !t || !POOL[t]) return;
+  if (!skillsCan(t)) { toast("Only an admin or a " + t + " leader can add people to " + t + "."); render(); return; }
+  if (PEOPLE.indexOf(p) < 0) PEOPLE.push(p); setTeams(p, teamsOf(p).concat([t]));
+  toast(p + " added to " + t + "."); render.same = true; render(); };
+/* "Interested, not on team yet": one row per person and team, with Add. Shown for the teams you can change. */
+var INT_OPEN = null;
+function intBlock(teams, opt){ opt = opt || {}; var rows = [];
+  (teams || []).forEach(function(t){ intWaiting(t).forEach(function(p){ rows.push({ p: p, t: t }); }); }); if (!rows.length) return '';
+  var one = teams.length === 1, body = '<div class="grp">' + rows.map(function(r){ var e = intOf(r.p) || {};
+    return '<div class="row">' + ava(r.p, opt.wide ? 32 : 40) + '<div class="m tap" data-a="push" data-s="person" data-id="' + esc(r.p) + '" style="cursor:pointer"><div class="t">' + esc(r.p) + '</div><div class="s">' + esc((one ? "" : "Would like to serve on " + r.t) + (e.note ? (one ? "" : " · ") + "“" + e.note + "”" : "") || "Would like to serve on " + r.t) + '</div></div>'
+      + '<button class="btn sm" style="width:auto;padding:0 14px" data-a="intAdd" data-id="' + esc(r.p) + '" data-k="' + esc(r.t) + '" title="Add ' + esc(r.p) + ' to ' + esc(r.t) + '">Add to ' + esc(r.t) + '</button></div>'; }).join("") + '</div>';
+  var title = 'Interested, not on ' + (one ? esc(teams[0]) : 'the team') + ' yet';
+  if (one) return '<div class="lbl">' + title + '<span class="small" style="text-transform:none;letter-spacing:0;margin-left:6px">' + rows.length + '</span></div>' + body;
+  var open = INT_OPEN == null ? rows.length <= 6 : INT_OPEN;
+  return '<details class="intbox"' + (open ? ' open' : '') + ' style="margin:' + (opt.wide ? '0 0 12px' : '4px 0 12px') + '"><summary class="lbl" style="cursor:pointer">' + title + ' (' + rows.length + ')</summary>' + body + '</details>'; }
+document.addEventListener("toggle", function(e){ if (e.target && e.target.classList && e.target.classList.contains("intbox")) INT_OPEN = e.target.open; }, true);
+var baseContactsInt = SCREENS.contacts;
+SCREENS.contacts = function(o){ var r = baseContactsInt(o); if (!r || !r.body || S.view !== "admin") return r; var b = intBlock(intMyTeams()); if (!b) return r;
+  var i = r.body.indexOf('<div class="small" style="margin:0 0 4px">'); r.body = i >= 0 ? r.body.slice(0, i) + b + r.body.slice(i) : b + r.body; return r; };
+/* the person's page (admins and team leaders): what they picked, with Add for the teams you can change */
+var basePersonInt = SCREENS.person;
+SCREENS.person = function(o){ var r = basePersonInt(o); if (!r || !r.body || !o || !o.id || S.view !== "admin") return r; var p = o.id, e = intOf(p), ts = intTeams(p), on = allTeamsOf(p);
+  var rows = ts.map(function(t){ var isOn = on.indexOf(t) >= 0;
+    return '<div class="row"><div class="m"><div class="t">' + esc(t) + '</div><div class="s">' + (isOn ? 'On this team' : 'Not on ' + esc(t) + ' yet') + '</div></div>'
+      + (!isOn && POOL[t] && skillsCan(t) ? '<button class="btn sm" style="width:auto;padding:0 14px" data-a="intAdd" data-id="' + esc(p) + '" data-k="' + esc(t) + '">Add to ' + esc(t) + '</button>' : '') + '</div>'; });
+  if (e && e.note) rows.push('<div class="row"><div class="m"><div class="t">Something else</div><div class="s">' + esc(e.note) + '</div></div></div>');
+  if (!rows.length) rows.push('<div class="row"><div class="m"><div class="s">' + (e ? 'Skipped for now.' : 'Hasn\'t picked any yet.') + '</div></div></div>');
+  var box = '<div class="lbl">Would like to serve in</div><div class="grp">' + rows.join("") + '</div>'
+    + (isAdmin() ? '<div class="btns"><button class="btn sec" data-a="intOpen" data-id="' + esc(p) + '">Edit interests</button></div>' : '');
+  var i = r.body.indexOf('<div class="lbl">Coming up</div>'); r.body = i >= 0 ? r.body.slice(0, i) + box + r.body.slice(i) : r.body + box; return r; };
+/* your own profile: what you picked, and Change */
+var baseProfileInt = SCREENS.profile;
+SCREENS.profile = function(o){ var r = baseProfileInt(o); if (!r || !r.body || !ME || hubName() !== ME) return r; var e = intOf(ME), ts = intTeams(ME);
+  var box = '<div class="card mt"><div class="t" style="font:600 17px/22px var(--font)">Areas you\'d like to serve in</div><p class="small" style="margin:4px 0 0">'
+    + esc(ts.length ? ts.join(", ") : e && e.note ? "No team picked" : "None picked yet") + '</p>' + (e && e.note ? '<p class="small" style="margin:4px 0 0">“' + esc(e.note) + '”</p>' : '')
+    + '<div class="btns"><button class="btn sec" data-a="intOpen" data-id="' + esc(ME) + '">' + (ts.length || (e && e.note) ? 'Change' : 'Pick areas') + '</button></div></div>';
+  var i = r.body.indexOf('<div class="card mt"><label class="fl"'); r.body = i >= 0 ? r.body.slice(0, i) + box + r.body.slice(i) : r.body + box; return r; };
+/* ask once: the first time a signed-in person with nothing saved opens Roster */
+var INT_ASKED = false, baseRenderInt = render;
+render = function(){ /* (wa.test runs this part of the page alone, without the roster loaded) */
+  if (typeof loaded !== "undefined" && loaded && !INT_ASKED && typeof fixView === "function") fixView(); /* a leader's first draw moves them to their view and closes any sheet: do that first */
+  if (typeof loaded !== "undefined" && loaded && !INT_ASKED && !S.sheet && !(S.stack || []).some(function(x){ return x && /^(who|pin|vpin|hubWait|linkMe)$/.test(x.s); })
+    && intAsk(intAll(), ME, !!ME && hubName() === ME, intTeamsAll())) { INT_ASKED = true; S.sheet = { s: "interests", id: ME, first: 1 }; }
+  baseRenderInt(); };
+
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });

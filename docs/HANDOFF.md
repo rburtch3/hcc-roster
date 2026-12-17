@@ -32,6 +32,11 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 - **Job cards** (HYD-178, `src/cards.js`): each position can have a card (key tasks, rehearsal time, why it matters,
   links). Admins and the team's leaders edit it from a spot's Fill sheet or Teams & Roles; volunteers see it on Serve
   details and Open spots. Kept in `cfg.cards`.
+- **Areas of interest** (HYD-182): the first time a signed-in person with nothing saved opens Roster, they are asked
+  which teams they'd like to serve on (plus an optional note), once; "Skip for now" is remembered. They change it from
+  Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team yet" (Team & Workers
+  on a phone; People and each team on a laptop) adds them in one tap. Kept in `interestsBy`; only the person (or an
+  admin) can change theirs.
 - **Invites**: an admin sends a person a sign-in invite from that person's page.
 - **WhatsApp reminders** (`src/wa.js`, setup in `docs/whatsapp-setup.md`): official Cloud API. After a run,
   admins and team leaders get one `roster_alert` summary: how many were sent and who was not, with why.

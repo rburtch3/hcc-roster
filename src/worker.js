@@ -163,6 +163,8 @@ export async function handleState(request, store, env) {
     const held = await guardRoster(request, store, data, who);
     // Job cards (HYD-178): only text and http(s) links are kept
     if (data.cfg && typeof data.cfg === "object" && "cards" in data.cfg) { const c = cleanCards(data.cfg.cards); if (Object.keys(c).length) data.cfg.cards = c; else delete data.cfg.cards; }
+    // Areas of interest (HYD-182): only team names, a short note and the skip mark are kept
+    if ("interestsBy" in data) { const c = cleanInterests(data.interestsBy); if (Object.keys(c).length) data.interestsBy = c; else delete data.interestsBy; }
     await keepFeat(store, data);
     delete data.pinHash; // the leader PIN is retired: admins sign in
     const r = await store.put(body.rev, JSON.stringify(data));
@@ -220,7 +222,25 @@ export async function guardAvailability(request, store, data, who) {
  * were put back (set-up is put back quietly, since phones fill in empty set-up on their own).
  */
 export const LEADER_KEYS = ["announcements", "notes", "events", "checklists", "todos", "attend", "plans", "templates", "flags"];
-export const OWN_KEYS = ["settingsBy", "pendingBy", "optOut"];
+// interestsBy (HYD-182): { name: { teams: [team], note, skipped, at } }, the areas each person would like to serve in.
+export const OWN_KEYS = ["settingsBy", "pendingBy", "optOut", "interestsBy"];
+/** Areas of interest tidied: per name, up to 40 team names, a note of up to 300 letters, a skip mark and a date. */
+export function cleanInterests(v) {
+  const out = {}, isMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+  if (!isMap(v)) return out;
+  for (const n of Object.keys(v)) {
+    const e = v[n]; if (!isMap(e)) continue;
+    const o = {};
+    const teams = (Array.isArray(e.teams) ? e.teams : []).filter((t) => typeof t === "string" && t.trim() && t.length <= 80);
+    o.teams = [...new Set(teams)].slice(0, 40);
+    const note = typeof e.note === "string" ? e.note.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+    if (note) o.note = note;
+    if (e.skipped === true && !o.teams.length && !note) o.skipped = true;
+    if (typeof e.at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.at)) o.at = e.at;
+    out[n] = o;
+  }
+  return out;
+}
 export async function guardRoster(request, store, data, who) {
   const { data: oldText } = await store.get(); if (!oldText) return 0;
   let old; try { old = JSON.parse(oldText); } catch { return 0; }
