@@ -5865,6 +5865,131 @@ render = function(){ /* (wa.test runs this part of the page alone, without the r
     && intAsk(intAll(), ME, !!ME && hubName() === ME, intTeamsAll())) { INT_ASKED = true; S.sheet = { s: "interests", id: ME, first: 1 }; }
   baseRenderInt(); };
 
+/* ---------- Reports (Dec 17, HYD-181) ----------
+   "Add a reports screen for leaders: serves per person per month, scheduled vs came, no-shows, and who is close to
+   burnout." Worked out here from what Roster already has: the services, who is on each one, and attendance (S.attend,
+   "serviceId|person" = Came, Late, No-show, Sick or Called off, marked in Service notes). Nothing new is saved.
+   A serve is one person on one service (two spots on the same service count once). Only published services that are
+   not cancelled count. A serve from today on is "coming up": it counts as scheduled but not in the attendance rate.
+   Admins see every team (with a team filter); a team leader sees only their own teams. More > Planning > Reports,
+   on a phone and on a laptop. */
+/* ---------- reports rule ---------- */
+var RPT_BURN_WEEKS = 4, RPT_BURN_MIN = 3, RPT_BURN_X = 1.5;
+function rptDay(iso, n){ var p = iso.split("-"), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)); return d.toISOString().slice(0, 10); }
+function rptMonths(from, to){ var out = [], y = +from.slice(0, 4), m = +from.slice(5, 7), ey = +to.slice(0, 4), em = +to.slice(5, 7);
+  while (from <= to && (y < ey || (y === ey && m <= em))) { out.push(y + "-" + (m < 10 ? "0" : "") + m); if (++m > 12) { m = 1; y++; } } return out; }
+/* one serve per person per service: published, not cancelled, on one of the teams (null: every team) */
+function rptServes(services, slots, teams){ var sv = {}, seen = {}, out = [];
+  (services || []).forEach(function(s){ if (s && s.id != null && typeof s.date === "string" && s.published !== false && !s.canceled) sv[s.id] = s; });
+  (slots || []).forEach(function(x){ if (!x || !x.person || x.status === "declined" || x.status === "open") return; var s = sv[x.sid]; if (!s) return;
+    if (teams && teams.indexOf(x.team) < 0) return; var k = s.id + "|" + x.person; if (seen[k]) return;
+    out.push(seen[k] = { sid: s.id, date: s.date, p: x.person }); });
+  return out; }
+/* o = { services, slots, attend, from, to, today, teams } */
+function rptCalc(o){ var all = rptServes(o.services, o.slots, o.teams), att = o.attend || {}, by = {};
+  all.forEach(function(v){ if (v.date < o.from || v.date > o.to) return;
+    var r = by[v.p] || (by[v.p] = { name: v.p, sched: 0, upcoming: 0, came: 0, late: 0, noshow: 0, off: 0, unmarked: 0, rate: null, months: {} });
+    r.sched++; var mk = v.date.slice(0, 7); r.months[mk] = (r.months[mk] || 0) + 1;
+    if (v.date >= o.today) { r.upcoming++; return; }
+    var f = att[v.sid + "|" + v.p];
+    if (f === "Came") r.came++; else if (f === "Late") { r.came++; r.late++; } else if (f === "No-show") r.noshow++;
+    else if (f === "Sick" || f === "Called off") r.off++; else r.unmarked++; });
+  var people = Object.keys(by).map(function(k){ var r = by[k], marked = r.came + r.noshow + r.off; r.rate = marked ? Math.round(100 * r.came / marked) : null; return r; })
+    .sort(function(a, b){ return b.sched - a.sched || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1); });
+  var tot = { sched: 0, upcoming: 0, came: 0, late: 0, noshow: 0, off: 0, unmarked: 0 };
+  people.forEach(function(r){ Object.keys(tot).forEach(function(k){ tot[k] += r[k]; }); });
+  var tm = tot.came + tot.noshow + tot.off; tot.rate = tm ? Math.round(100 * tot.came / tm) : null;
+  return { people: people, total: tot, months: rptMonths(o.from, o.to), burnout: rptBurnout(all, att, o.today) }; }
+/* close to burnout: in the last 4 weeks before today, served (not a no-show, sick or called off) in 3 or more of the
+   weeks, and at least 1.5 times as often as the average person who served then. { avg, people: [{ name, weeks, serves }] } */
+function rptBurnout(all, att, today){ var start = rptDay(today, -7 * RPT_BURN_WEEKS), by = {};
+  all.forEach(function(v){ if (v.date < start || v.date >= today) return; var f = att[v.sid + "|" + v.p]; if (f === "No-show" || f === "Sick" || f === "Called off") return;
+    var r = by[v.p] || (by[v.p] = { name: v.p, weeks: {}, serves: 0 }), w = Math.floor((Date.parse(today) - Date.parse(v.date)) / (7 * 864e5));
+    r.weeks[w] = 1; r.serves++; });
+  var rs = Object.keys(by).map(function(k){ var r = by[k]; return { name: r.name, weeks: Object.keys(r.weeks).length, serves: r.serves }; });
+  var avg = rs.length ? rs.reduce(function(a, r){ return a + r.serves; }, 0) / rs.length : 0;
+  return { avg: Math.round(avg * 10) / 10, people: rs.filter(function(r){ return r.weeks >= RPT_BURN_MIN && r.serves >= RPT_BURN_X * avg; })
+    .sort(function(a, b){ return b.serves - a.serves || b.weeks - a.weeks || (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1); }) }; }
+/* the date range of a preset */
+function rptRange(preset, today){ var y = today.slice(0, 4), m = +today.slice(5, 7);
+  if (preset === "month") { var nx = m === 12 ? (+y + 1) + "-01-01" : y + "-" + (m < 9 ? "0" : "") + (m + 1) + "-01"; return { from: today.slice(0, 8) + "01", to: rptDay(nx, -1) }; }
+  if (preset === "year") return { from: y + "-01-01", to: y + "-12-31" };
+  var fy = +y, fm = m - 3; if (fm < 1) { fm += 12; fy--; } var d = Math.min(+today.slice(8, 10), new Date(Date.UTC(fy, fm, 0)).getUTCDate());
+  return { from: fy + "-" + (fm < 10 ? "0" : "") + fm + "-" + (d < 10 ? "0" : "") + d, to: today }; }
+function rptCsv(people){ var q = function(v){ v = v == null ? "" : String(v); if (/^[=+\-@]/.test(v)) v = "'" + v; /* a spreadsheet doesn't run it as a formula */
+    return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  return [["Name", "Scheduled", "Coming up", "Came", "Late", "No-show", "Sick or called off", "Not marked", "Came rate"].join(",")]
+    .concat(people.map(function(r){ return [q(r.name), r.sched, r.upcoming, r.came, r.late, r.noshow, r.off, r.unmarked, r.rate == null ? "" : r.rate + "%"].join(","); })).join("\r\n"); }
+/* ---------- end of the reports rule ---------- */
+var RPT = { preset: "3m", from: "", to: "", team: "" };
+if (typeof LEAD_ONLY === "object") LEAD_ONLY.reports = 1; /* (wa.test runs this part of the page alone) */
+function rptTeams(){ var sc = scoped(); if (sc) return sc.slice();
+  return withAllTeams(function(){ return Object.keys(POOL).concat(Object.keys(ROLES)).filter(function(t, i, a){ return a.indexOf(t) === i; }); }); }
+function rptNow(){ if (!RPT.from) { var r = rptRange(RPT.preset, TODAY); RPT.from = r.from; RPT.to = r.to; }
+  var ts = rptTeams(), sc = scoped(), team = RPT.team && ts.indexOf(RPT.team) >= 0 ? RPT.team : "";
+  var data = rptCalc({ services: S.services, slots: ALLSLOTS || S.slots, attend: S.attend, from: RPT.from, to: RPT.to, today: TODAY, teams: team ? [team] : sc ? ts : null });
+  data.team = team; data.teams = ts; return data; }
+(function(){ var st = document.createElement("style"); st.textContent =
+  '.rpt-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;background:var(--surface);border-radius:14px;box-shadow:inset 0 0 0 1px var(--line)}'
+  + '.rpt{border-collapse:collapse;width:100%;font:400 14px/18px var(--font);color:var(--ink)}'
+  + '.rpt th,.rpt td{padding:8px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}'
+  + '.rpt th{font:600 12px/16px var(--font);color:var(--muted);background:var(--surface)}'
+  + '.rpt th:first-child,.rpt td:first-child{text-align:left;position:sticky;left:0;background:var(--surface);z-index:1;max-width:150px;overflow:hidden;text-overflow:ellipsis}'
+  + '.rpt tr:last-child td{border-bottom:0}.rpt tfoot td{font-weight:600}'
+  + '.rpt .bad{color:var(--late);font-weight:600}.rpt .zero{color:var(--muted)}'
+  + '.rpt .mc{min-width:44px;text-align:center}.rpt .mc i{display:inline-block;min-width:26px;padding:2px 6px;border-radius:6px;font-style:normal}'
+  + '.rpt-dates{display:flex;gap:8px;align-items:center;margin-top:10px}.rpt-dates input{flex:1;min-width:0}'
+  + '.rpt-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}.rpt-sum div{background:var(--surface);border-radius:12px;padding:10px;box-shadow:inset 0 0 0 1px var(--line);text-align:center}'
+  + '.rpt-sum b{display:block;font:600 20px/24px var(--font)}.rpt-sum span{font-size:12px;color:var(--muted)}';
+  document.head.appendChild(st); })();
+function rptNum(n, bad){ return n ? (bad ? '<span class="bad">' + n + '</span>' : String(n)) : '<span class="zero">0</span>'; }
+function rptMonLbl(mk){ return MON[+mk.slice(5, 7) - 1] + (mk.slice(0, 4) !== TODAY.slice(0, 4) ? " " + mk.slice(2, 4) : ""); }
+SCREENS.reports = function(){ var d = rptNow(), P = d.people, sc = scoped();
+  var presets = [["month", "This month"], ["3m", "Last 3 months"], ["year", "This year"]];
+  var body = '<p class="small" style="margin:0 4px 10px">' + esc(sc ? "Your teams: " + sc.join(", ") + "." : "Every team.") + ' Published services only; cancelled ones don\'t count. Attendance comes from Service notes.</p>'
+    + '<div class="pick">' + presets.map(function(p){ return '<button data-a="rptPreset" data-v="' + p[0] + '" aria-pressed="' + (RPT.preset === p[0]) + '">' + p[1] + '</button>'; }).join("") + '</div>'
+    + '<div class="rpt-dates"><input class="field" type="date" id="rptFrom" aria-label="From" value="' + esc(RPT.from) + '"><span class="small">to</span><input class="field" type="date" id="rptTo" aria-label="To" value="' + esc(RPT.to) + '"></div>'
+    + (d.teams.length > 1 ? '<select class="field" id="rptTeam" aria-label="Team" style="margin-top:10px">' + '<option value="">' + (sc ? "All my teams" : "All teams") + '</option>'
+      + d.teams.map(function(t){ return '<option value="' + esc(t) + '"' + (t === d.team ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join("") + '</select>' : '');
+  var t = d.total;
+  body += '<div class="rpt-sum"><div><b>' + t.sched + '</b><span>Scheduled</span></div><div><b>' + t.came + '</b><span>Came</span></div><div><b>' + t.noshow + '</b><span>No-shows</span></div><div><b>' + (t.rate == null ? "–" : t.rate + "%") + '</b><span>Came rate</span></div></div>';
+  /* close to burnout */
+  body += '<div class="lbl">Close to burnout</div><p class="small" style="margin:0 4px 8px">In the last ' + RPT_BURN_WEEKS + ' weeks: served in ' + RPT_BURN_MIN + ' or more of the weeks, and at least ' + RPT_BURN_X + ' times as often as the average person'
+    + (d.burnout.avg ? ' (' + d.burnout.avg + ' serves)' : '') + '. No-shows, sick and called off don\'t count. Think about giving them a week off.</p>'
+    + '<div class="grp">' + (d.burnout.people.length ? d.burnout.people.map(function(b){ return '<div class="row tap" data-a="push" data-s="person" data-id="' + esc(b.name) + '">' + ava(b.name, 36) + '<div class="m"><div class="t">' + esc(b.name) + '</div><div class="s">Served ' + b.weeks + ' of the last ' + RPT_BURN_WEEKS + ' weeks · ' + b.serves + (b.serves === 1 ? ' serve' : ' serves') + '</div></div><span class="chip c-warn">' + b.weeks + '/' + RPT_BURN_WEEKS + '</span></div>'; }).join("")
+      : '<div class="row"><div class="m"><div class="s">Nobody right now.</div></div></div>') + '</div>';
+  /* per person */
+  body += '<div class="lbl">Per person<span class="small" style="text-transform:none;letter-spacing:0">' + P.length + (P.length === 1 ? ' person' : ' people') + '</span></div>';
+  if (!P.length) body += '<div class="empty">No serves in these dates.</div>';
+  else {
+    body += '<div class="rpt-scroll"><table class="rpt"><thead><tr><th>Name</th><th>Scheduled</th><th>Coming up</th><th>Came</th><th>Late</th><th>No-show</th><th>Sick or called off</th><th>Not marked</th><th>Came rate</th></tr></thead><tbody>'
+      + P.map(function(r){ return '<tr><td>' + esc(r.name) + '</td><td>' + r.sched + '</td><td>' + rptNum(r.upcoming) + '</td><td>' + rptNum(r.came) + '</td><td>' + rptNum(r.late) + '</td><td>' + rptNum(r.noshow, 1) + '</td><td>' + rptNum(r.off) + '</td><td>' + rptNum(r.unmarked) + '</td><td>' + (r.rate == null ? '<span class="zero">–</span>' : r.rate < 75 ? '<span class="bad">' + r.rate + '%</span>' : r.rate + '%') + '</td></tr>'; }).join("")
+      + '</tbody><tfoot><tr><td>Total</td><td>' + t.sched + '</td><td>' + t.upcoming + '</td><td>' + t.came + '</td><td>' + t.late + '</td><td>' + t.noshow + '</td><td>' + t.off + '</td><td>' + t.unmarked + '</td><td>' + (t.rate == null ? '–' : t.rate + '%') + '</td></tr></tfoot></table></div>'
+      + '<p class="small" style="margin:8px 4px 0">Came includes late. Came rate is came out of past serves with attendance marked. Coming up is scheduled from today on.</p>'
+      + '<div class="btns"><button class="btn sec" data-a="rptCsv">Download CSV</button></div>';
+    /* serves per month */
+    var max = 1; P.forEach(function(r){ d.months.forEach(function(m){ if ((r.months[m] || 0) > max) max = r.months[m]; }); });
+    body += '<div class="lbl">Serves per month</div><div class="rpt-scroll"><table class="rpt"><thead><tr><th>Name</th>' + d.months.map(function(m){ return '<th class="mc">' + esc(rptMonLbl(m)) + '</th>'; }).join("") + '</tr></thead><tbody>'
+      + P.map(function(r){ return '<tr><td>' + esc(r.name) + '</td>' + d.months.map(function(m){ var n = r.months[m] || 0;
+          return '<td class="mc">' + (n ? '<i style="background:rgba(43,89,240,' + (0.1 + 0.5 * n / max).toFixed(2) + ')">' + n + '</i>' : '<span class="zero">·</span>') + '</td>'; }).join("") + '</tr>'; }).join("")
+      + '</tbody></table></div>'; }
+  return { head: header("Reports"), body: body }; };
+A.rptPreset = function(d){ var r = rptRange(d.v, TODAY); RPT.preset = d.v; RPT.from = r.from; RPT.to = r.to; render.same = true; render(); };
+A.rptCsv = function(){ var d = rptNow(), a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + rptCsv(d.people)], { type: "text/csv" }));
+  a.download = "roster-report-" + (d.team ? d.team.replace(/[^\w-]+/g, "-") + "-" : "") + RPT.from + "-to-" + RPT.to + ".csv"; document.body.appendChild(a); a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000); };
+document.addEventListener("change", function(e){ var t = e.target; if (!t || !/^rpt(From|To|Team)$/.test(t.id || "")) return;
+  if (t.id === "rptTeam") RPT.team = t.value;
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(t.value)) { if (t.id === "rptFrom") RPT.from = t.value; else RPT.to = t.value; RPT.preset = "";
+    if (RPT.to < RPT.from) { if (t.id === "rptFrom") RPT.to = RPT.from; else RPT.from = RPT.to; } }
+  render.same = true; render(); });
+/* More > Planning: Reports, under Service notes (admins and team leaders) */
+var baseAdminMoreRpt = SCREENS["admin:more"];
+SCREENS["admin:more"] = function(o){ var r = baseAdminMoreRpt(o); if (!r || !r.body || S.view !== "admin") return r;
+  var line = row("Reports", "Serves per person, no-shows, burnout", "push", "reports"), m = r.body.match(/<div class="row tap"[^>]*data-s="notes"[^>]*>[\s\S]*?<span class="chev">›<\/span><\/div>/);
+  r.body = m ? r.body.replace(m[0], m[0] + line) : r.body + '<div class="lbl">Planning</div><div class="grp">' + line + '</div>'; return r; };
+
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });

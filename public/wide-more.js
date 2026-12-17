@@ -13,7 +13,7 @@
 RosterIn(function(){
 "use strict";
 
-var WM_OWN = ["profile", "admins", "accessReqs", "linkMe", "invite", "svcTimes", "notifSettings", "calsync", "emerg", "phonesAdd", "notes", "backups", "alerts", "suggests"];
+var WM_OWN = ["profile", "admins", "accessReqs", "linkMe", "invite", "svcTimes", "notifSettings", "calsync", "emerg", "phonesAdd", "notes", "backups", "alerts", "suggests", "reports"]; /* reports: HYD-181 */
 var WM_SPARE = ["avail", "myReqs"]; /* drawn here too, unless another file registered them first */
 
 (function(){ var st = document.createElement("style"); st.textContent =

@@ -37,6 +37,11 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
   Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team yet" (Team & Workers
   on a phone; People and each team on a laptop) adds them in one tap. Kept in `interestsBy`; only the person (or an
   admin) can change theirs.
+- **Reports** (HYD-181): More > Planning > Reports, for admins (every team, with a team filter) and team leaders
+  (their teams only). For a date range: serves per person (scheduled, coming up, came, late, no-show, sick or called
+  off, not marked, came rate), serves per month, and "Close to burnout" (in the last 4 weeks, served 3+ of the weeks
+  and at least 1.5 times the average). Worked out in the page from services, spots and `attend`; nothing new is
+  saved. Download CSV gives the per-person table.
 - **Invites**: an admin sends a person a sign-in invite from that person's page.
 - **WhatsApp reminders** (`src/wa.js`, setup in `docs/whatsapp-setup.md`): official Cloud API. After a run,
   admins and team leaders get one `roster_alert` summary: how many were sent and who was not, with why.
