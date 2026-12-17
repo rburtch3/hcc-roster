@@ -42,10 +42,10 @@ export function removeFromState(state, name, today) {
   return { data: d, opened };
 }
 
-/** The side items without name: contacts, photos, emergency (by name); hubLinks (sign-in -> name); accessReq (asked for name). */
+/** The side items without name: contacts, photos, emergency, interests (by name); hubLinks (sign-in -> name); accessReq (asked for name). */
 export function removeFromItems(items, name) {
   const out = {};
-  for (const k of ["contacts", "photos", "emergency"]) if (isMap(items[k]) && name in items[k]) { const v = { ...items[k] }; delete v[name]; out[k] = v; }
+  for (const k of ["contacts", "photos", "emergency", "interests"]) if (isMap(items[k]) && name in items[k]) { const v = { ...items[k] }; delete v[name]; out[k] = v; }
   if (isMap(items.hubLinks)) { const v = { ...items.hubLinks }; let n = 0; for (const id of Object.keys(v)) if (v[id] === name) { delete v[id]; n++; } if (n) out.hubLinks = v; }
   if (isMap(items.accessReq)) { const v = { ...items.accessReq }; let n = 0; for (const id of Object.keys(v)) if (v[id] && v[id].want === name) { delete v[id]; n++; } if (n) out.accessReq = v; }
   return out;
@@ -73,7 +73,7 @@ export async function handleRemovePerson(request, store, env, now = Date.now()) 
   const { data, opened } = removeFromState(state, name, istDate(now));
   const r = await store.put(rev, JSON.stringify(data));
   if (!r.ok) return json({ ok: false, error: "Someone saved at the same moment. Try again." }, 409);
-  const items = {}; for (const k of ["contacts", "photos", "emergency", "hubLinks", "accessReq"]) items[k] = await store.getItem(k);
+  const items = {}; for (const k of ["contacts", "photos", "emergency", "hubLinks", "accessReq", "interests"]) items[k] = await store.getItem(k);
   const changed = removeFromItems(items, name);
   for (const k of Object.keys(changed)) await store.putItem(k, changed[k]);
   return json({ ok: true, rev: r.rev, opened, backup });

@@ -38,8 +38,10 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 - **Areas of interest** (HYD-182): the first time a signed-in person with nothing saved opens Roster, they are asked
   which teams they'd like to serve on (plus an optional note), once; "Skip for now" is remembered. They change it from
   Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team yet" (Team & Workers
-  on a phone; People and each team on a laptop) adds them in one tap. Kept in `interestsBy`; only the person (or an
-  admin) can change theirs.
+  on a phone; People and each team on a laptop) adds them in one tap. Private (Dec 17): like phone numbers, kept
+  apart from the roster in the store item `interests` (`src/interests.js`), never in `/api/state`. `GET /api/interests`
+  gives admins and team leaders everyone's and anyone else only their own; `PUT { name, entry }` saves one person's
+  (only that person or an admin). Old `interestsBy` in the roster moves to the item once (heartbeat, or the next save).
 - **Reports** (HYD-181): More > Planning > Reports, for admins (every team, with a team filter) and team leaders
   (their teams only). For a date range: serves per person (scheduled, coming up, came, late, no-show, sick or called
   off, not marked, came rate), serves per month, and "Close to burnout" (in the last 4 weeks, served 3+ of the weeks

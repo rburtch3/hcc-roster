@@ -18,6 +18,7 @@ const src = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8")
   .replace('"./wanotice.js"', JSON.stringify(new URL("../src/wanotice.js", import.meta.url).href))
   .replace('"./gapalert.js"', JSON.stringify(new URL("../src/gapalert.js", import.meta.url).href))
   .replace('"./cards.js"', JSON.stringify(new URL("../src/cards.js", import.meta.url).href))
+  .replace('"./interests.js"', JSON.stringify(new URL("../src/interests.js", import.meta.url).href))
   .replace('"./backup.js"', JSON.stringify(new URL("../src/backup.js", import.meta.url).href))
   .replace('"./alerts.js"', JSON.stringify(new URL("../src/alerts.js", import.meta.url).href))
   .replace('"./wa.js"', JSON.stringify(new URL("../src/wa.js", import.meta.url).href));

@@ -5802,7 +5802,7 @@ function unesc(s){ return String(s).replace(/&lt;/g, "<").replace(/&gt;/g, ">").
 /* ---------- Areas of interest (Dec 17, HYD-182) ----------
    "When a new person joins Roster, ask them to pick the ministry areas they want to serve in. Leaders see these
    interests and can place people on teams from them." The choices are Roster's own teams, plus an optional note.
-   S.interestsBy = { name: { teams: [team], note, skipped, at } }. Asked once, the first time a signed-in person with
+   Kept as { name: { teams: [team], note, skipped, at } }. Asked once, the first time a signed-in person with
    nothing saved opens Roster ("Skip for now" or closing the sheet saves a skip, so it isn't asked again); they change
    it any time from Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team
    yet" (Team & Workers on a phone; People and each team on a laptop) adds a person to a team in one tap, the same
@@ -5813,7 +5813,19 @@ function intWaitingIn(all, pool, leader, t, teams){ return Object.keys(all || {}
   .sort(function(x, y){ return x.toLowerCase() < y.toLowerCase() ? -1 : 1; }); }
 function intAsk(all, me, linked, teams){ return !!me && linked && !(all && all[me]) && teams.length > 0; }
 /* ---------- end of the interests rule ---------- */
-function intAll(){ return S.interestsBy && typeof S.interestsBy === "object" && !Array.isArray(S.interestsBy) ? S.interestsBy : {}; }
+/* Kept private (Dec 17): like phone numbers, they are kept apart from the roster that anyone can read. GET /api/interests
+   gives admins and team leaders everyone's, anyone else only their own; PUT { name, entry } saves one person's. INTS is
+   null until loaded (nobody is asked before that), and loaded again when who is signed in changes. */
+var INTS = null, INTS_FOR = null, intsBusy = false;
+function intKey(){ return (hubName() || "") + "|" + (isAdmin() ? 1 : 0); }
+function loadInts(){ if (!HUBME || intsBusy) return; var k = intKey(); if (INTS && INTS_FOR === k) return; intsBusy = true;
+  fetch("/api/interests", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){ intsBusy = false; if (!j) { if (!INTS) INTS = {}; INTS_FOR = k; return; } INTS = j.interests && typeof j.interests === "object" ? j.interests : {}; INTS_FOR = k; render.same = true; render(); },
+      function(){ intsBusy = false; }); }
+function intPut(p, e){ if (!INTS) INTS = {}; if (e) INTS[p] = e; else delete INTS[p];
+  return fetch("/api/interests", { method: "PUT", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: p, entry: e || null }) })
+    .then(function(r){ if (!r.ok) throw new Error(r.status); }).catch(function(){ toast("Couldn't save the areas of interest. Check your connection and try again."); INTS_FOR = null; loadInts(); }); }
+function intAll(){ return INTS && typeof INTS === "object" ? INTS : {}; }
 function intTeamsAll(){ return withAllTeams(function(){ return Object.keys(POOL).concat(Object.keys(ROLES)).filter(function(t, i, a){ return a.indexOf(t) === i; }); }); }
 function intOf(p){ var e = intAll()[p]; return e && typeof e === "object" ? e : null; }
 function intTeams(p){ return intWants(intAll(), p, intTeamsAll()); }
@@ -5835,10 +5847,9 @@ A.intOpen = function(d){ var p = d && d.id; if (!p || !intCanEdit(p)) { toast("O
 A.intSave = function(d){ var p = d && d.id; if (!p || !intCanEdit(p)) { S.sheet = null; render(); return; }
   var picked = Array.prototype.map.call(app.querySelectorAll('input[name="intTeam"]:checked'), function(i){ return i.value; });
   var n = document.getElementById("intNote"), note = n ? (n.value || "").replace(/\s+/g, " ").trim().slice(0, 300) : "", mine = p === ME;
-  if (!S.interestsBy || typeof S.interestsBy !== "object") S.interestsBy = {};
-  var e = { teams: picked, at: TODAY }; if (note) e.note = note; if (!picked.length && !note) e.skipped = true; S.interestsBy[p] = e;
+  var e = { teams: picked, at: TODAY }; if (note) e.note = note; if (!picked.length && !note) e.skipped = true; intPut(p, e);
   S.sheet = null; toast(picked.length || note ? (mine ? "Thanks! Your leaders can see where you'd like to serve." : p + "'s interests saved.") : "Saved. You can pick areas any time from Your profile."); render.same = true; render(); };
-A.intSkip = function(){ if (ME && hubName() === ME && !intOf(ME)) { if (!S.interestsBy || typeof S.interestsBy !== "object") S.interestsBy = {}; S.interestsBy[ME] = { teams: [], skipped: true, at: TODAY }; }
+A.intSkip = function(){ if (ME && hubName() === ME && !intOf(ME)) intPut(ME, { teams: [], skipped: true, at: TODAY });
   S.sheet = null; toast("No problem. You can pick areas any time from More, Your profile."); render.same = true; render(); };
 var baseCloseSheetInt = A.closeSheet;
 A.closeSheet = function(d, el){ if (S.sheet && S.sheet.s === "interests" && S.sheet.first) return A.intSkip(); return baseCloseSheetInt(d, el); };
@@ -5884,7 +5895,8 @@ SCREENS.profile = function(o){ var r = baseProfileInt(o); if (!r || !r.body || !
 var INT_ASKED = false, baseRenderInt = render;
 render = function(){ /* (wa.test runs this part of the page alone, without the roster loaded) */
   if (typeof loaded !== "undefined" && loaded && !INT_ASKED && typeof fixView === "function") fixView(); /* a leader's first draw moves them to their view and closes any sheet: do that first */
-  if (typeof loaded !== "undefined" && loaded && !INT_ASKED && !S.sheet && !(S.stack || []).some(function(x){ return x && /^(who|pin|vpin|hubWait|linkMe)$/.test(x.s); })
+  if (typeof loaded !== "undefined" && loaded) loadInts();
+  if (typeof loaded !== "undefined" && loaded && !INT_ASKED && INTS && INTS_FOR === intKey() && !S.sheet && !(S.stack || []).some(function(x){ return x && /^(who|pin|vpin|hubWait|linkMe)$/.test(x.s); })
     && intAsk(intAll(), ME, !!ME && hubName() === ME, intTeamsAll())) { INT_ASKED = true; S.sheet = { s: "interests", id: ME, first: 1 }; }
   baseRenderInt(); };
 

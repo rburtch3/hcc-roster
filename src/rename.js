@@ -3,8 +3,8 @@ import { whoIs } from "./auth.js";
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-/** Side data kept by name: contacts, photos, emergency contacts, sign-in links and sign-in requests. */
-export const NAMED_ITEMS = ["contacts", "photos", "emergency", "hubLinks", "accessReq"];
+/** Side data kept by name: contacts, photos, emergency contacts, sign-in links, sign-in requests and areas of interest. */
+export const NAMED_ITEMS = ["contacts", "photos", "emergency", "hubLinks", "accessReq", "interests"];
 
 /** A copy of v with every object key and every string exactly equal to from changed to to. */
 export function renameDeep(v, from, to) {

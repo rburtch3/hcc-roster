@@ -11,6 +11,8 @@ import { waNotice } from "./wanotice.js";
 import { gapTick, gapView } from "./gapalert.js";
 import { handleRemovePerson } from "./remove.js";
 import { cleanCards } from "./cards.js";
+import { cleanInterests, stashInterests, moveInterestsOnce, handleInterests, INTERESTS_ITEM } from "./interests.js";
+export { cleanInterests };
 import { handleSuggest, suggestRetry } from "./suggest.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
@@ -54,6 +56,8 @@ export class RosterStore extends DurableObject {
     try { await addServiceOnce(this, { code: "Tue Cleanup", name: "Tuesday Cleanup", day: 2, like: "Sat Cleanup" }, "addedTueCleanup", now); } catch (e) { console.log("Tue Cleanup not added: " + e.message); }
     /* once (Dec 17, HYD-42): volunteers' phone numbers from the Worker secret PHONE_FILL, only where a phone is empty, after a backup (src/phonefill.js) */
     try { const r = await phoneFillOnce(this, this.env.PHONE_FILL, () => this.backupNow("before phone fill"), now); if (r) console.log("Phone numbers filled: " + r.filled.length); } catch (e) { console.log("Phone numbers not filled: " + e.message); }
+    /* once (Dec 17): areas of interest move out of the roster into their own item, so only admins, team leaders and the person see them (src/interests.js) */
+    try { if (await moveInterestsOnce(this)) console.log("Areas of interest moved"); } catch (e) { console.log("Areas of interest not moved: " + e.message); }
     /* once a day (Dec 17, HYD-43): weekly services get draft dates out to 12 weeks when they run low (src/extend.js) */
     try { const m = await extendDaily(this, now); if (m) console.log("Roster dates added: " + JSON.stringify(m)); } catch (e) { console.log("Roster dates not extended: " + e.message); }
     /* suggested changes still waiting for Linear (src/suggest.js) */
@@ -139,10 +143,25 @@ async function handleWa(request, env, store, url) {
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
-/** The leader PIN's hash never leaves the server: readers see "set" or "". */
+/** The leader PIN's hash never leaves the server: readers see "set" or "". Areas of interest (HYD-182) never go out
+    here either (anyone can read this): they are kept apart, like phone numbers, and served by /api/interests. */
 function hide(data) {
   if (data && typeof data === "object" && "pinHash" in data) data.pinHash = data.pinHash ? "set" : "";
+  if (data && typeof data === "object") delete data.interestsBy;
   return data;
+}
+/**
+ * Areas of interest are kept apart from the roster (src/interests.js). Any still in the saved roster move to their own
+ * item first. A page from before the move may still send data.interestsBy: only the person's own entry is kept, and only
+ * when they have none saved yet (so their first pick isn't lost). The roster itself never keeps them.
+ */
+export async function keepInterests(store, data, who) {
+  const { data: oldText } = await store.get();
+  let old = {}; try { old = oldText ? JSON.parse(oldText) || {} : {}; } catch { old = {}; }
+  if (old.interestsBy) await stashInterests(store, old.interestsBy);
+  const sent = data.interestsBy && typeof data.interestsBy === "object" ? cleanInterests(data.interestsBy) : {};
+  delete data.interestsBy;
+  if (who.me && sent[who.me]) { const have = (await store.getItem(INTERESTS_ITEM)) || {}; if (!have[who.me]) await store.putItem(INTERESTS_ITEM, { ...have, [who.me]: sent[who.me] }); }
 }
 /** GET: { rev, data }. PUT { rev, data }: 200 { rev } when rev is the latest, else 409 with the latest. */
 export async function handleState(request, store, env) {
@@ -166,8 +185,8 @@ export async function handleState(request, store, env) {
     const held = await guardRoster(request, store, data, who);
     // Job cards (HYD-178): only text and http(s) links are kept
     if (data.cfg && typeof data.cfg === "object" && "cards" in data.cfg) { const c = cleanCards(data.cfg.cards); if (Object.keys(c).length) data.cfg.cards = c; else delete data.cfg.cards; }
-    // Areas of interest (HYD-182): only team names, a short note and the skip mark are kept
-    if ("interestsBy" in data) { const c = cleanInterests(data.interestsBy); if (Object.keys(c).length) data.interestsBy = c; else delete data.interestsBy; }
+    // Areas of interest (HYD-182): kept apart from the roster, like phone numbers (src/interests.js)
+    await keepInterests(store, data, who);
     await keepFeat(store, data);
     delete data.pinHash; // the leader PIN is retired: admins sign in
     const r = await store.put(body.rev, JSON.stringify(data));
@@ -225,25 +244,8 @@ export async function guardAvailability(request, store, data, who) {
  * were put back (set-up is put back quietly, since phones fill in empty set-up on their own).
  */
 export const LEADER_KEYS = ["announcements", "notes", "events", "checklists", "todos", "attend", "plans", "templates", "flags"];
-// interestsBy (HYD-182): { name: { teams: [team], note, skipped, at } }, the areas each person would like to serve in.
-export const OWN_KEYS = ["settingsBy", "pendingBy", "optOut", "interestsBy"];
-/** Areas of interest tidied: per name, up to 40 team names, a note of up to 300 letters, a skip mark and a date. */
-export function cleanInterests(v) {
-  const out = {}, isMap = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-  if (!isMap(v)) return out;
-  for (const n of Object.keys(v)) {
-    const e = v[n]; if (!isMap(e)) continue;
-    const o = {};
-    const teams = (Array.isArray(e.teams) ? e.teams : []).filter((t) => typeof t === "string" && t.trim() && t.length <= 80);
-    o.teams = [...new Set(teams)].slice(0, 40);
-    const note = typeof e.note === "string" ? e.note.replace(/\s+/g, " ").trim().slice(0, 300) : "";
-    if (note) o.note = note;
-    if (e.skipped === true && !o.teams.length && !note) o.skipped = true;
-    if (typeof e.at === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.at)) o.at = e.at;
-    out[n] = o;
-  }
-  return out;
-}
+// Areas of interest (HYD-182) are not here: they are kept apart, like phone numbers (src/interests.js).
+export const OWN_KEYS = ["settingsBy", "pendingBy", "optOut"];
 export async function guardRoster(request, store, data, who) {
   const { data: oldText } = await store.get(); if (!oldText) return 0;
   let old; try { old = JSON.parse(oldText); } catch { return 0; }
@@ -597,6 +599,7 @@ async function routeRequest(request, env) {
       const st = store(), w = await whoIs(request, st, env); if (!w.lead) return new Response("Admins only", { status: 403 });
       return handleSuggest(request, env, st, { email: (w.sess && (w.sess.email || w.sess.phone)) || "", name: w.me });
     }
+    if (url.pathname === "/api/interests") return handleInterests(request, store(), env);
     if (url.pathname === "/api/profile") return handleProfile(request, store(), env);
     if (url.pathname === "/api/photos") return handlePhotos(request, store());
     const h = routes[url.pathname];
