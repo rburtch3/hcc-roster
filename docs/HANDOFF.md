@@ -19,7 +19,8 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
   `Promise.all([load(), loadMe()])`.
 - `public/wide-*.js` are the laptop views. The laptop top bar (`#wtop`) sits outside `#app`.
 - `src/worker.js`: routes, the Durable Object and the cron. The 15-minute cron runs one-off data fixes, then
-  WhatsApp reminders, then the notice that reminders went out. The 20:30 UTC cron makes the nightly backup.
+  WhatsApp reminders, then the notice that reminders went out. Once a day it also keeps weekly services rolling
+  (`src/extend.js`): when any has under 8 weeks of dates left, all get draft dates out to 12 weeks. The 20:30 UTC cron makes the nightly backup.
 
 ## What Roster does
 
@@ -58,5 +59,4 @@ The newest rollback branches are listed with `git branch -r | grep good`.
 
 - Retire the old `hcc-rota` Worker and repo (ask Ryan before deleting anything).
 - Test SMS and email sign-in on real phones.
-- Roster data ends 31 Jan 2027: extend it in the app or import from the Sheet.
 - Add volunteer phone numbers so reminders reach everyone.

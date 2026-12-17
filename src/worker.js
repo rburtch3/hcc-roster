@@ -5,6 +5,7 @@ import { rowsForWeek, syncRows, publishTest, publishWeek, TEST_ROWS } from "./se
 import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename, renameOnce } from "./rename.js";
 import { addServiceOnce } from "./addsvc.js";
+import { extendDaily } from "./extend.js";
 import { waNotice } from "./wanotice.js";
 import { handleRemovePerson } from "./remove.js";
 import { handleSuggest, suggestRetry } from "./suggest.js";
@@ -48,6 +49,8 @@ export class RosterStore extends DurableObject {
     try { await renameOnce(this, "Pastor Ryan Admin", "Pastor Ryan", "renamedPastorRyan"); } catch (e) { console.log("Pastor Ryan rename not done: " + e.message); }
     /* once (Dec 14, HYD-186): "Add Tues Cleanup before Sat Cleanup" */
     try { await addServiceOnce(this, { code: "Tue Cleanup", name: "Tuesday Cleanup", day: 2, like: "Sat Cleanup" }, "addedTueCleanup", now); } catch (e) { console.log("Tue Cleanup not added: " + e.message); }
+    /* once a day (Dec 17, HYD-43): weekly services get draft dates out to 12 weeks when they run low (src/extend.js) */
+    try { const m = await extendDaily(this, now); if (m) console.log("Roster dates added: " + JSON.stringify(m)); } catch (e) { console.log("Roster dates not extended: " + e.message); }
     /* suggested changes still waiting for Linear (src/suggest.js) */
     try { await suggestRetry(this.env, this); } catch (e) { console.log("Suggestions not sent to Linear: " + e.message); }
     return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
