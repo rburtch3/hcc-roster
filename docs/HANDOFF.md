@@ -9,7 +9,10 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
   Live: https://roster.hyderabadchristiancenter.com and https://hcc-roster.flat-glade-359b.workers.dev
 - Data: one Durable Object (`RosterStore`). Workers KV holds nightly backups (`BACKUPS`) and suggestion
   screenshots (`SUGGEST`).
-- Sign-in: Firebase project `hcc-follow-up-72300` (Google and SMS). Roles are kept in Roster, not in HCC Hub.
+- Sign-in: Firebase project `hcc-follow-up-72300` (Google, SMS code, email link). Roles are kept in Roster, not in HCC Hub.
+  The project is shared with HCC Hub: only add settings there. Email link needs Email/Password with "Email link" on
+  (`signIn.email.passwordRequired: false`, switched on Dec 17, HYD-44). SMS goes only to India and US (+91, +1).
+  Authorized domains include the workers.dev address; the short address only redirects, so it isn't needed.
 - Change requests: Linear, team HYD, project "HCC Roster". The bug button in the app files them there.
 
 ## How the app is built
@@ -75,6 +78,6 @@ The newest rollback branches are listed with `git branch -r | grep good`.
 ## Still open (Dec 2026)
 
 - Retire the old `hcc-rota` Worker and repo (ask Ryan before deleting anything).
-- Test SMS and email sign-in on real phones.
+- Test SMS and email sign-in on real phones (HYD-44; checked in a browser Dec 17, phone test is Ryan's).
 - Phone numbers (HYD-42, Dec 17): the Sheet's numbers were filled in once by `src/phonefill.js` from the Worker
   secret `PHONE_FILL` (deleted after it ran). Who still has no number: the Dashboard's "No WhatsApp number" list.
