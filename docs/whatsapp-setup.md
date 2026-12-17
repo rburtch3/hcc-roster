@@ -158,6 +158,16 @@ If Meta is busy, Roster tries again a minute later, up to three times. If Meta d
 
 People can turn reminders off in **More > Notifications > WhatsApp reminders**. Replies sent to the number are not read by Roster.
 
+## Gap alerts (empty spots)
+
+A set number of days before each published service (3 by default; 1 to 14), each team leader whose team still has empty spots gets one WhatsApp for that service, with a link to it in Roster:
+
+```
+Roster alert: Sunday Morning, Sun 20 Dec: Media still needs Sound, Lights. Fill them: https://hcc-roster.flat-glade-359b.workers.dev/admin/sched?... Open Roster to check.
+```
+
+It uses the same `roster_alert` template as the alerts below, so there is nothing new to set up in Meta. It goes out once per service per team, between 9:00 AM and 9:30 PM India time, and only while **Send reminders** is on. Draft and cancelled services never send one. A leader with no usable number is skipped. Switch it on or off and pick the days in **More > WhatsApp reminders > Gap alerts**; the last sends and who was skipped show there too. The code is in `src/gapalert.js`.
+
 ## Alerts
 
 Roster sends the admins you pick a WhatsApp when something breaks: sign-in, saving, the reminders or the nightly backup. The code is in `src/alerts.js`. There is no email: the church's domain isn't on Cloudflare and there is no mail provider.

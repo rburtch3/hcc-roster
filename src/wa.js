@@ -28,6 +28,13 @@
 //   waTickAt   when the heartbeat last ran.
 
 export const WA_DEFAULTS = { on: false, wed: ["Wed PM"], sat: ["Sun AM", "Sun PM"], cap: 150 };
+/** Gap alerts' setting (HYD-179, src/gapalert.js), kept in waCfg.gap: { on, days }. On unless switched off; days a whole
+    number 1 to 14, else 3. */
+export const GAP_DEFAULTS = { on: true, days: 3 };
+export function gapCfgOf(g) {
+  const s = g && typeof g === "object" ? g : {}, d = Number(s.days);
+  return { on: s.on !== false, days: Number.isInteger(d) && d >= 1 && d <= 14 ? d : GAP_DEFAULTS.days };
+}
 const BATCH = 20; // sends per run of the Durable Object; the rest continue a minute later (Cloudflare limits outgoing calls per run)
 /** Owner (Dec 1): a reminder can go out up to 2 hours late (the clock didn't run, someone was added late), never after the arrive time. */
 export const LATE_MS = 2 * 3600e3;
@@ -138,6 +145,7 @@ export function waCfgOf(saved, state, now = Date.now()) {
   c.on = c.on === true; c.cap = Number.isInteger(c.cap) && c.cap > 0 ? Math.min(c.cap, 500) : WA_DEFAULTS.cap;
   c.via = c.via === "cloud" || c.via === "bridge" ? c.via : "";
   c.onSince = num(s.onSince);
+  c.gap = gapCfgOf(s.gap);
   if (s.v !== 2) c.rules = waMigrate(c, state, now);
   else { const seen = new Set(); c.rules = (Array.isArray(s.rules) ? s.rules : []).filter((r) => r && typeof r === "object" && RULE_ID.test(r.id) && !seen.has(r.id) && seen.add(r.id)).slice(0, MAX_RULES).map(ruleOf); }
   // the old lists at the upgrade: an old "sat:D:Name" key covers only these services (a service added to rule sat later is new)
@@ -148,7 +156,7 @@ export function waCfgOf(saved, state, now = Date.now()) {
   return c;
 }
 /** The settings as the admin screen gets them. */
-const pub = (c) => ({ on: c.on, via: c.via, cap: c.cap, rules: c.rules });
+const pub = (c) => ({ on: c.on, via: c.via, cap: c.cap, rules: c.rules, gap: gapCfgOf(c.gap) });
 /** The settings, turned into rules and saved the first time. Called inside the Durable Object only (critique 17). */
 export async function waLoadCfg(store, { now = Date.now(), state } = {}) {
   const saved = await store.getItem("waCfg");
@@ -738,6 +746,7 @@ export async function waCfgPatch(store, partial, now = Date.now()) {
   if (typeof p.on === "boolean") { if (p.on && !cfg.on) next.onSince = now; next.on = p.on; }
   if ("via" in p) next.via = p.via;
   if ("cap" in p) next.cap = p.cap;
+  if (p.gap && typeof p.gap === "object") next.gap = gapCfgOf({ ...gapCfgOf(cfg.gap), ...p.gap });
   const c = waCfgOf(next); await store.putItem("waCfg", c); return c;
 }
 /** The old code reads waCfg.wed / waCfg.sat: kept equal to the services of rules wed/sat (and wed0, sat0 ...) that are on. */
@@ -865,7 +874,7 @@ const WA_COST = 0.12; // rupees per utility message in India (approximate)
  * run in progress and Past sends. PUT { cfg: { on, via, cap } } saves those. GET /api/wa/past?id=, GET /api/wa/msg?key=,
  * and POST /api/wa/rule, /preview, /run, /retry, /test (see docs and the brief's API contract).
  */
-export async function handleWaAdmin(request, store, env, { now = Date.now(), fetchFn } = {}) {
+export async function handleWaAdmin(request, store, env, { now = Date.now(), fetchFn, extra } = {}) {
   const url = new URL(request.url), j = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store" } });
   const appUrl = env.APP_URL || url.origin, path = url.pathname;
   const call = (m, fb) => (typeof store[m] === "function" ? (...a) => store[m](...a) : fb);
@@ -914,6 +923,8 @@ export async function handleWaAdmin(request, store, env, { now = Date.now(), fet
   return j({ cfg: pub(cfg), missing: waMissing(env, cfg), via: waVia(env, cfg), can: { cloud: !!(env.WA_TOKEN && env.WA_PHONE_ID), bridge: !!env.WA_BRIDGE_TOKEN }, bridge: await store.getItem("waBridge"), tests: ((await store.getItem("waTests")) || []).length,
     hook: !!(env.WA_APP_SECRET && env.WA_VERIFY_TOKEN), template: waTemplate([1, 2, 3], env) + " and " + waTemplate([1, 2, 3, 4], env), tick: (await store.getItem("waTickAt")) || null,
     rules, upcoming, uncovered, week: { messages, rupees: Math.round(messages * WA_COST) }, run: liveRun(await store.getItem("waRun"), now),
+    /* extra: more for this screen from other files (src/worker.js: the gap alerts, src/gapalert.js) */
+    ...(extra ? await extra(cfg, state, now) : {}),
     runs: runs.filter((r) => r && r.kind !== "test").slice(0, RUNS_MAX), testRuns: runs.filter((r) => r && r.kind === "test").slice(0, TEST_RUNS_MAX) });
 }
 

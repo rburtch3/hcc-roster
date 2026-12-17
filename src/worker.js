@@ -8,6 +8,7 @@ import { addServiceOnce } from "./addsvc.js";
 import { phoneFillOnce } from "./phonefill.js";
 import { extendDaily } from "./extend.js";
 import { waNotice } from "./wanotice.js";
+import { gapTick, gapView } from "./gapalert.js";
 import { handleRemovePerson } from "./remove.js";
 import { cleanCards } from "./cards.js";
 import { handleSuggest, suggestRetry } from "./suggest.js";
@@ -57,6 +58,8 @@ export class RosterStore extends DurableObject {
     try { const m = await extendDaily(this, now); if (m) console.log("Roster dates added: " + JSON.stringify(m)); } catch (e) { console.log("Roster dates not extended: " + e.message); }
     /* suggested changes still waiting for Linear (src/suggest.js) */
     try { await suggestRetry(this.env, this); } catch (e) { console.log("Suggestions not sent to Linear: " + e.message); }
+    /* gap alerts (HYD-179): leaders hear about empty spots a set number of days before a service (src/gapalert.js) */
+    try { const r = await gapTick(this, this.env, await waLoadCfg(this, { now }), { now }); if (r && r.sent) console.log("Gap alerts sent: " + r.sent); } catch (e) { console.log("Gap alerts not sent: " + e.message); }
     return waTickRun(this, this.env, now, { pump: (fresh) => this.waKick(fresh) }); }
   /** Sends a batch of the Cloud API run in progress. A new run sets the alarm first: if this call is cut off mid-batch,
       the alarm carries on with the rest. */
@@ -130,7 +133,7 @@ async function handleWa(request, env, store, url) {
     return json({ ok: false }, 404);
   }
   if (!(await whoIs(request, store, env)).lead) return new Response("Admins only", { status: 403 });
-  return handleWaAdmin(request, store, env);
+  return handleWaAdmin(request, store, env, { extra: async (cfg, state, now) => ({ gap: await gapView(store, env, cfg, state, now) }) });
 }
 
 const json = (body, status = 200) =>

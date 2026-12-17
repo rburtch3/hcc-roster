@@ -45,6 +45,10 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 - **Invites**: an admin sends a person a sign-in invite from that person's page.
 - **WhatsApp reminders** (`src/wa.js`, setup in `docs/whatsapp-setup.md`): official Cloud API. After a run,
   admins and team leaders get one `roster_alert` summary: how many were sent and who was not, with why.
+- **Gap alerts** (HYD-179, `src/gapalert.js`): a set number of days before a published service (default 3, 1 to 14),
+  each team leader with empty spots on their team gets one WhatsApp for that service (the `roster_alert` template) with
+  a link to the service. Once per service per team (`gapSent`), 9:00 AM to 9:30 PM India time, only while Send
+  reminders is on. On/off and days: More > WhatsApp reminders (`waCfg.gap`).
 - **Alerts** (`src/alerts.js`): sign-in, reminder or save errors go to admins on WhatsApp.
 - **Backups** (`src/backup.js`): every night, 30 kept, restore from More > Backups. Removing a person saves a
   copy first.

@@ -4862,6 +4862,28 @@ function waRunRow(r){ var name = waRunName(r);
 function waUncovered(unc){ var by = {}, order = [];
   unc.forEach(function(u){ var n = u.label || waSvcName(u.svc); if (!by[n]) { by[n] = []; order.push(n); } if (u.date && n.indexOf(dShort(u.date)) < 0) by[n].push(dShort(u.date)); });
   return order.map(function(n){ return n + (by[n].length ? " (" + by[n].join(", ") + ")" : ""); }).join(", "); }
+/* Gap alerts (Dec 17, HYD-179): each team leader gets a WhatsApp when spots on their team are still empty a set number
+   of days before a service (src/gapalert.js). On or off and how many days (1 to 14) are saved with the other WhatsApp
+   settings (waCfg.gap). The same block on a phone (here) and on a laptop (wide-wa.js). */
+var WA_GAP_WHY = { "Send reminders is off": "Send reminders is off, so gap alerts don't go out either.", "WhatsApp isn't set up": "WhatsApp isn't set up yet, so nothing goes out.", "The roster_alert template is not approved": "The roster_alert template isn't approved yet (More > Alerts), so nothing goes out." };
+function waGapBlock(){ var g = WAD.gap || (WAD.cfg && WAD.cfg.gap) || {}, on = g.on !== false, days = +g.days || 3, dd = function(n){ return n + (n === 1 ? ' day' : ' days'); };
+  var opts = ''; for (var i = 1; i <= 14; i++) opts += '<option value="' + i + '"' + (i === days ? ' selected' : '') + '>' + dd(i) + ' before</option>';
+  var h = '<div class="lbl">Gap alerts</div><div class="grp"><label class="row tap"><div class="m"><div class="t">Tell leaders about empty spots</div><div class="s">' + (on ? 'On · ' + dd(days) + ' before the service, from 9:00 AM India time' : 'Off. Leaders aren\'t told.') + '</div></div><input type="checkbox" class="tog" data-a="waGapOn"' + (on ? ' checked' : '') + '></label>'
+    + (on ? '<div class="row"><div class="m"><label class="t" for="waGapDays">When</label></div><select class="field" id="waGapDays" style="width:auto;min-width:150px;margin:0">' + opts + '</select></div>' : '') + '</div>'
+    + '<p class="small" style="margin:6px 4px 0">Each team leader gets one WhatsApp per service listing the spots still empty on their team, with a link to fill them. Only published services. Sent once.</p>';
+  if (!on) return h;
+  if (g.why && g.why !== "Gap alerts are off") h += '<p class="small wa-warn" style="margin:6px 4px 0">' + esc(WA_GAP_WHY[g.why] || g.why) + '</p>';
+  var due = g.due || [];
+  if (g.date) h += '<p class="small" style="margin:6px 4px 0">' + (due.length ? 'Due for ' + esc(dShort(g.date)) + ': ' + esc(due.map(function(d){ return d.label + ' (' + d.leaders.length + (d.leaders.length === 1 ? ' leader' : ' leaders') + ')'; }).join(", ")) + '.'
+    : 'Nothing to tell for ' + esc(dShort(g.date)) + ': no empty spots, or the leaders were told.') + '</p>';
+  var rec = g.recent || [];
+  if (rec.length) h += '<div class="lbl sm">Last gap alerts</div><div class="grp">' + rec.map(function(e){ var ok = e.to.filter(function(x){ return x.ok; }), bad = e.to.filter(function(x){ return !x.ok; });
+      var s = [ok.length ? 'Sent to ' + ok.map(function(x){ return x.name; }).join(", ") : '', bad.length ? 'Failed: ' + bad.map(function(x){ return x.name; }).join(", ") : '', (e.skipped || []).length ? 'Not sent: ' + e.skipped.map(function(x){ return x.name + ' (' + x.why + ')'; }).join(", ") : ''].filter(Boolean).join(" · ");
+      return '<div class="row"><div class="m"><div class="t">' + esc(e.label + ', ' + dShort(e.date)) + '</div><div class="s">' + esc(s || 'Nobody to tell') + '</div><div class="s">' + esc(waWhen(e.at)) + '</div></div></div>'; }).join("") + '</div>';
+  return h; }
+A.waGapOn = function(d, el){ if (!WAD || WAD.error) return; waSave({ gap: { on: !!el.checked } }); toast(el.checked ? "Gap alerts are on." : "Gap alerts are off."); };
+document.addEventListener("change", function(e){ var t = e.target; if (!t || t.id !== "waGapDays" || !WAD || WAD.error) return;
+  var n = +t.value; if (!(n >= 1 && n <= 14)) return; waSave({ gap: { days: n } }); toast("Leaders are told " + n + (n === 1 ? " day" : " days") + " before."); });
 SCREENS.waAdmin = function(){ loadWa(); var head = header("WhatsApp reminders");
   WAR = {}; WAN = {}; WAP = {}; WAM = {}; WAPF = {};
   if (!WAD) return { head: head, body: '<div class="empty">Loading…</div>' };
@@ -4881,7 +4903,8 @@ SCREENS.waAdmin = function(){ loadWa(); var head = header("WhatsApp reminders");
   /* the reminders */
   body += '<div class="lbl">Reminders</div>' + (rules.length ? '<div class="grp">' + rules.map(waRuleRow).join("") + '</div>' : '<div class="grp"><div class="row"><div class="m"><div class="s">No reminders yet. Add one to start.</div></div></div></div>')
     + (rules.length >= 10 ? '<p class="small" style="margin:8px 4px 0">You can have up to 10 reminders. Delete one to add another.</p>' : '<div class="btns"><button class="btn sec" data-a="push" data-s="waRule" data-id="new">+ Add a reminder</button></div>')
-    + (WAD.week && WAD.week.messages ? '<p class="small" style="margin:8px 4px 0">About ' + WAD.week.messages + ' message' + (WAD.week.messages === 1 ? '' : 's') + ' in the next week' + (+WAD.week.rupees ? ', about ₹' + (WAD.week.rupees < 1 ? '1' : Math.round(WAD.week.rupees)) : '') + '.</p>' : '');
+    + (WAD.week && WAD.week.messages ? '<p class="small" style="margin:8px 4px 0">About ' + WAD.week.messages + ' message' + (WAD.week.messages === 1 ? '' : 's') + ' in the next week' + (+WAD.week.rupees ? ', about ₹' + (WAD.week.rupees < 1 ? '1' : Math.round(WAD.week.rupees)) : '') + '.</p>' : '')
+    + waGapBlock();
   /* coming up: every reminder due at the same moment, merged */
   body += '<div class="lbl">Coming up</div>'
     + (!ready ? '<p class="small" style="margin:0 4px 8px">Not set up yet, so nothing goes out.</p>' : !on ? '<p class="small wa-warn" style="margin:0 4px 8px">Reminders are off. Nothing goes out.</p>' : '')

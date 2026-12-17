@@ -521,7 +521,7 @@ test("rules API: checks, the limit of 10, since on timing changes only, delete, 
   const sat = cfgNow(s).rules.find((r) => r.id === "sat");
   let r = await post({ rule: { ...sat, name: "Sunday" } }); assert.equal(r.j.rule.since, T0); assert.equal(r.j.rule.name, "Sunday");
   r = await post({ rule: { ...sat, svcs: ["Sun AM"] } }, SAT - 9 * H); assert.equal(r.j.rule.since, SAT - 9 * H);
-  assert.deepEqual(s.items.waCfg.sat, ["Sun AM"]); assert.deepEqual(Object.keys(r.j.cfg).sort(), ["cap", "on", "rules", "via"]);
+  assert.deepEqual(s.items.waCfg.sat, ["Sun AM"]); assert.deepEqual(Object.keys(r.j.cfg).sort(), ["cap", "gap", "on", "rules", "via"]);
   for (let i = 0; i < 8; i++) assert.equal((await post({ rule: { svcs: ["*"], when: { type: "arrive", hours: i + 1 } } }, SAT - 8 * H + i)).s, 200);
   assert.equal(cfgNow(s).rules.length, 10);
   assert.deepEqual((await post({ rule: { svcs: ["*"], when: day(1, "19:30") } })).j, { error: "You can have up to 10 reminders." });
@@ -833,7 +833,7 @@ test("pruning: log after 21 days, message records after 60, fired moments after 
 
 const src = readFileSync(new URL("../src/worker.js", import.meta.url), "utf8")
   .replace('import { DurableObject } from "cloudflare:workers";', "class DurableObject {}")
-  .replace(/"\.\/(sevenshifts|hub|hubpeople|auth|rename|remove|cards|suggest|addsvc|phonefill|extend|wanotice|wa|backup|alerts)\.js"/g, (m, n) => JSON.stringify(new URL("../src/" + n + ".js", import.meta.url).href));
+  .replace(/"\.\/(sevenshifts|hub|hubpeople|auth|rename|remove|cards|suggest|addsvc|phonefill|extend|wanotice|gapalert|wa|backup|alerts)\.js"/g, (m, n) => JSON.stringify(new URL("../src/" + n + ".js", import.meta.url).href));
 const worker = await import("data:text/javascript," + encodeURIComponent(src));
 
 test("the Worker loads; every cron string (old or new) is a heartbeat; WhatsApp admin routes are for admins only", async () => {

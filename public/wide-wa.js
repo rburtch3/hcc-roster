@@ -93,7 +93,8 @@ function wwLeft(){
     + '<p class="small" style="margin:6px 4px 0">Each person can turn theirs off in Notifications.</p>';
   h += '<div class="lbl">Reminders</div>' + (rules.length ? '<div class="grp">' + rules.map(function(r){ return wwRow(waRuleRow(r), "waRule", r.id); }).join("") + '</div>'
       : '<div class="grp"><div class="row"><div class="m"><div class="s">No reminders yet. Add one to start.</div></div></div></div>')
-    + (rules.length >= 10 ? '<p class="small" style="margin:8px 4px 0">You can have up to 10 reminders. Delete one to add another.</p>' : '');
+    + (rules.length >= 10 ? '<p class="small" style="margin:8px 4px 0">You can have up to 10 reminders. Delete one to add another.</p>' : '')
+  h += waGapBlock(); /* gap alerts (HYD-179): the phone's block, from index.html */
   h += '<div class="lbl">Coming up</div>'
     + (!ready ? '<p class="small" style="margin:0 4px 8px">Not set up yet, so nothing goes out.</p>' : !on ? '<p class="small wa-warn" style="margin:0 4px 8px">Reminders are off. Nothing goes out.</p>' : '')
     + (up.length ? '<div class="grp' + (on && ready ? '' : ' wa-old') + '">' + up.map(function(u){ var s = [(u.svcLabels || []).join(", "), waCount(u), u.notGetting ? u.notGetting + ' not getting one' : ''].filter(Boolean).join(" · ");
