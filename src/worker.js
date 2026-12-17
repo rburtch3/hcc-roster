@@ -234,8 +234,9 @@ export async function guardRoster(request, store, data, who) {
   for (const k of new Set([...Object.keys(cfg), ...Object.keys(nc)])) {
     if (same(cfg[k], nc[k])) continue;
     // Positions (cfg.roles) are admin set-up since Dec 2: a leader adds a spot to one service, not to every one.
-    if (k === "pool" && myTeams.size && nc[k] && typeof nc[k] === "object") {
-      const a = cfg[k] || {}, b = nc[k]; // a team leader changes only their own teams' lists
+    // Position skills (HYD-180), cfg.skills = { team: { person: [position] } }: like the lists, per team.
+    if ((k === "pool" || k === "skills") && myTeams.size && nc[k] && typeof nc[k] === "object") {
+      const a = cfg[k] || {}, b = nc[k]; // a team leader changes only their own teams' lists and skills
       for (const t of new Set([...Object.keys(a), ...Object.keys(b)])) if (!myTeams.has(t) && !same(a[t], b[t])) putBack(b, t, a);
       continue;
     }

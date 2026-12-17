@@ -220,10 +220,14 @@ function wsPicker(x, sv){ return wsFull(function(){
   var hs = on("bids") && !x.person ? hands(x) : [];
   if (hs.length) h += '<div class="lbl">Raised their hand</div><div class="grp">' + hs.map(function(r){ return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + '</div><div class="s">Asked to serve this spot</div></div><button class="btn sm" data-a="assignHand" data-id="' + esc(r.id) + '">Pick</button></div>'; }).join("") + '</div>';
   h += WIDE.search("wsq", "Find a person");
-  var order = { free: 0, busy: 1, blocked: 2 }, mine = pool.filter(function(p){ return WIDE.match("wsq", p); }).map(function(p){ return { p: p, st: wsStateOf(p, x, sv) }; });
+  /* position skills (HYD-180): with no search, teammates not marked for this position wait behind "Show more" */
+  var skAll = !!q || WS.skAll === x.id, skOff = typeof canDoRole === "function" ? pool.filter(function(p){ return p !== x.person && !canDoRole(x.team, p, x.role); }) : [];
+  var order = { free: 0, busy: 1, blocked: 2 }, mine = pool.filter(function(p){ return WIDE.match("wsq", p) && (skAll || skOff.indexOf(p) < 0); }).map(function(p){ return { p: p, st: wsStateOf(p, x, sv) }; });
   if (on("picker")) mine.sort(function(a, b){ return order[a.st] - order[b.st]; });
   h += '<div class="lbl">' + esc(x.team) + '</div>' + (mine.length ? '<div class="grp">' + mine.map(function(e){ return wsPickRow(x, sv, e.p, e.st, false); }).join("") + '</div>'
-    : '<div class="grp"><div class="wsnone">' + (q ? 'No one on ' + esc(x.team) + ' called “' + esc(q) + '”.' : 'No one on ' + esc(x.team) + ' yet.') + '</div></div>');
+    : '<div class="grp"><div class="wsnone">' + (q ? 'No one on ' + esc(x.team) + ' called “' + esc(q) + '”.' : skOff.length ? 'No one on ' + esc(x.team) + ' is marked for ' + esc(x.role) + ' yet.' : 'No one on ' + esc(x.team) + ' yet.') + '</div></div>');
+  if (skOff.length && !q) h += '<div class="wshint" style="margin-top:6px">' + (skAll ? 'Showing everyone on ' + esc(x.team) + '.'
+    : (mine.length ? 'Showing people marked for ' + esc(x.role) + '. ' : '') + '<button class="gbtn" data-a="wsSkAll" data-id="' + esc(x.id) + '">Show ' + skOff.length + ' more on ' + esc(x.team) + '</button>') + '</div>';
   if (q) { var rest = everyone().filter(function(p){ return pool.indexOf(p) < 0 && WIDE.match("wsq", p); }).slice(0, 30);
     h += '<div class="lbl">Not on ' + esc(x.team) + '</div>' + (rest.length ? '<div class="grp">' + rest.map(function(p){ return wsPickRow(x, sv, p, wsStateOf(p, x, sv), true); }).join("") + '</div>' : '<div class="grp"><div class="wsnone">No one else by that name.</div></div>'); }
   return h; }); }
@@ -271,6 +275,7 @@ A.addSpot = function(d, el){ var had = {}, onIt = !!WIDE.cur && WIDE.cur.key ===
 
 /* ---------------- actions (navigation in this screen only; changes use the app's own actions) ---------------- */
 /* the calendar's month arrows */
+A.wsSkAll = function(d){ WS.skAll = d.id; render.same = true; render(); };
 A.wsMonth = function(d){ WS.month = wsMonthAdd(WS.month || adminDaySel().slice(0, 7), +d.v || 0); render.same = true; render(); };
 /* pick a spot (again: close the picker) */
 A.wsSpot = function(d){ var keyb = !!(document.activeElement && document.activeElement.dataset && document.activeElement.dataset.wfoc);

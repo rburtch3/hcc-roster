@@ -212,7 +212,8 @@ function wpTeamDet(t, psel){ var pool = (POOL[t] || []).slice().sort(function(x,
   var ppl = '<div class="lbl">People<span class="small" style="text-transform:none;letter-spacing:0">' + pool.length + '</span></div><div class="grp wp-pool">'
     + (pool.length ? pool.map(function(p){ var l = wpLevel(p), lead = LEADERS[t] === p;
       return '<div class="row' + (p === psel ? ' won' : '') + '" tabindex="0" data-wnav' + WIDE.attrs({ a: "wideSel", s: "person", id: p }) + (p === psel ? ' aria-current="true"' : '') + '>' + ava(p, 32)
-        + '<div class="m"><div class="t">' + esc(p) + (lead ? '<span class="lvl">Leads</span>' : l && l !== "volunteer" ? '<span class="lvl">' + esc(wpLvlName(l)) + '</span>' : '') + '</div><div class="s">' + esc(allTeamsOf(p).filter(function(x){ return x !== t; }).join(", ")) + '</div></div>'
+        + '<div class="m"><div class="t">' + esc(p) + (lead ? '<span class="lvl">Leads</span>' : l && l !== "volunteer" ? '<span class="lvl">' + esc(wpLvlName(l)) + '</span>' : '') + '</div><div class="s">' + esc([(typeof skillsOf === "function" ? skillsOf(t, p) : []).join(", "), allTeamsOf(p).filter(function(x){ return x !== t; }).join(", ")].filter(Boolean).join(" · ")) + '</div></div>'
+        + (typeof skillsOf === "function" && teamPositions(t).length ? '<button class="btn sm sec" data-a="skillsOpen" data-id="' + esc(p) + '" data-k="' + esc(t) + '" title="Positions ' + esc(p) + ' can do on ' + esc(t) + '">Positions</button>' : '')
         + '<button class="btn sm sec" data-a="sheet" data-s="editTeams" data-id="' + esc(p) + '">Teams</button>'
         + '<button class="btn sm sec" data-a="wpRmFromTeam" data-id="' + esc(t) + '" data-p="' + esc(p) + '" title="Take ' + esc(p) + ' off ' + esc(t) + '">Remove</button></div>'; }).join("")
       : '<div class="row"><div class="m"><div class="s">No one on ' + esc(t) + ' yet.</div></div></div>')

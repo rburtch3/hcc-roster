@@ -28,6 +28,7 @@ export function removeFromState(state, name, today) {
   if (Array.isArray(cfg.people)) cfg.people = cfg.people.filter((p) => p !== name);
   for (const t of Object.keys(cfg.pool || {})) if (Array.isArray(cfg.pool[t])) cfg.pool[t] = cfg.pool[t].filter((p) => p !== name);
   for (const t of Object.keys(cfg.leaders || {})) if (cfg.leaders[t] === name) delete cfg.leaders[t];
+  for (const t of Object.keys(isMap(cfg.skills) ? cfg.skills : {})) if (isMap(cfg.skills[t])) delete cfg.skills[t][name];
   const dates = {}; for (const sv of Array.isArray(d.services) ? d.services : []) if (sv && sv.id) dates[sv.id] = sv.date || "";
   let opened = 0;
   for (const x of Array.isArray(d.slots) ? d.slots : []) {

@@ -5627,6 +5627,64 @@ A.uncancelSvc = function(){ var sv = svc(S.adminSid); if (!sv || !isAdmin()) ret
 if (typeof mine === "function") { var baseMineCx = mine; /* (wa.test runs this part of the page alone) */
   mine = function(){ return baseMineCx().filter(function(x){ var v = svc(x.sid); return !(v && v.canceled); }); }; }
 
+/* ---------- Position skills (Dec 17, HYD-180) ----------
+   "Mark which positions each person can fill (for example Sound but not ProPresenter)." cfg.skills keeps them:
+   { team: { person: [position, ...] } }. Auto-fill and the picker then offer a person only for the positions ticked for
+   them on that team. Someone with nothing ticked on a team (everyone, until a leader ticks something) is still offered
+   for every position on it, as before. A ticked position the team no longer has doesn't count. Admins and that team's
+   leaders tick them on the person's page (and from the laptop's team page); the server puts anyone else's change back. */
+/* ---------- skills rule ---------- */
+function skillList(skills, team, p, positions){ var a = skills && skills[team] && skills[team][p]; if (!Array.isArray(a)) return [];
+  return positions ? a.filter(function(r){ return positions.indexOf(r) >= 0; }) : a.slice(); }
+function skillOk(skills, team, p, role, positions){ var a = skillList(skills, team, p, positions); return !a.length || a.indexOf(role) >= 0; }
+/* ---------- end of the skills rule ---------- */
+var SK_HINT = "Auto-fill and the picker offer people only for the positions ticked for them. Someone with none ticked on a team is offered for every position on it.";
+function skillsCfg(){ return (S.cfg && S.cfg.skills) || {}; }
+function skillsOf(team, p){ return skillList(skillsCfg(), team, p, teamPositions(team)); }
+function canDoRole(team, p, role){ return skillOk(skillsCfg(), team, p, role, teamPositions(team)); }
+function skillsCan(team){ if (isAdmin()) return true; var sc = scoped(); return !!sc && sc.indexOf(team) >= 0; }
+/* the person's page: one row per team they're on that you can change, with what is ticked */
+var basePersonSk = SCREENS.person;
+SCREENS.person = function(o){ var r = basePersonSk(o); if (!r || !r.body || !o || !o.id || S.view !== "admin") return r; var p = o.id;
+  var ts = allTeamsOf(p).filter(function(t){ return skillsCan(t) && teamPositions(t).length; }); if (!ts.length) return r;
+  var box = '<div class="lbl">Positions they can do</div><div class="grp">' + ts.map(function(t){ var a = skillsOf(t, p);
+    return '<div class="row tap" data-a="skillsOpen" data-id="' + esc(p) + '" data-k="' + esc(t) + '"><div class="m"><div class="t">' + esc(t) + '</div><div class="s">' + esc(a.length ? a.join(", ") : "Any " + t + " position") + '</div></div><span class="chev">›</span></div>'; }).join("")
+    + '</div><p class="small" style="margin:6px 4px 0">' + esc(SK_HINT) + '</p>';
+  var i = r.body.indexOf('<div class="lbl">Coming up</div>'); r.body = i >= 0 ? r.body.slice(0, i) + box + r.body.slice(i) : r.body + box; return r; };
+SHEETS.skills = function(o){ var p = o.id, t = o.k, pos = t ? teamPositions(t) : []; if (!p || !pos.length) return ''; var a = skillsOf(t, p);
+  return '<h4>' + esc(p) + ' on ' + esc(t) + '</h4><p class="s">Tick the positions ' + esc(p) + ' can do. With none ticked, they are offered for every ' + esc(t) + ' position.</p><div class="tlist">'
+    + pos.map(function(r){ return '<label class="tpick"><span class="m"><span class="t" style="display:block">' + esc(r) + '</span></span><input type="checkbox" name="skRole" value="' + esc(r) + '"' + (a.indexOf(r) >= 0 ? ' checked' : '') + '></label>'; }).join("") + '</div>'
+    + '<div class="btns"><button class="btn" data-a="saveSkills" data-id="' + esc(p) + '" data-k="' + esc(t) + '">Save</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.skillsOpen = function(d){ if (!d || !d.id || !d.k) return; if (!skillsCan(d.k)) { toast("Only an admin or a " + d.k + " leader can change this."); render(); return; }
+  S.sheet = { s: "skills", id: d.id, k: d.k }; render.same = true; render(); };
+A.saveSkills = function(d){ var p = d.id, t = d.k; if (!p || !t || !skillsCan(t)) { S.sheet = null; render(); return; }
+  var picked = Array.prototype.map.call(app.querySelectorAll('input[name="skRole"]:checked'), function(i){ return i.value; });
+  if (!S.cfg) S.cfg = {}; var all = S.cfg.skills = S.cfg.skills || {}, m = all[t] = all[t] || {};
+  if (picked.length) m[p] = picked; else delete m[p]; if (!Object.keys(m).length) delete all[t];
+  S.sheet = null; toast(picked.length ? p + " can do " + picked.join(", ") + " on " + t + "." : p + " can do any " + t + " position."); render.same = true; render(); };
+/* the picker: teammates not marked for this position are hidden, with a button to show them (search still finds anyone) */
+var SKALL = null, baseFillSk = SHEETS.fill;
+SHEETS.fill = function(o){ var h = baseFillSk(o), x = o && slot(o.id); if (!h || !x) return h;
+  var team = POOL[x.team] || [], off = team.filter(function(p){ return p !== x.person && !canDoRole(x.team, p, x.role); }); if (!off.length) return h;
+  var all = SKALL === x.id, set = {}, left = team.length - off.length; off.forEach(function(p){ set[esc(p)] = 1; });
+  h = h.replace(/(<div class="row tap" data-a="assign" data-id="[^"]*" data-p=")([^"]*)(")/g, function(m, a, ep, c){ return set[ep] ? a + ep + c + ' data-nosk="1"' + (all ? '' : ' hidden') : m; });
+  var note = '<p class="small" id="skNote" style="margin:6px 4px 0">' + (all ? 'Showing everyone on ' + esc(x.team) + '.'
+    : (left ? 'Showing people marked for ' + esc(x.role) + '.' : 'No one on ' + esc(x.team) + ' is marked for ' + esc(x.role) + ' yet.')
+      + ' <button class="btn sm sec" style="width:auto;padding:0 12px;margin:6px 0 0" data-a="skAll" data-id="' + esc(x.id) + '">Show ' + off.length + ' more on ' + esc(x.team) + '</button>') + '</p>';
+  var i = h.indexOf('<div class="lbl" id="fillOthersLbl"'); if (i < 0) i = h.indexOf('<p class="small" id="fillNone"');
+  return i >= 0 ? h.slice(0, i) + note + h.slice(i) : h + note; };
+A.skAll = function(d){ SKALL = d && d.id; render.same = true; render(); };
+if (app.addEventListener) app.addEventListener("input", function(e){ if (!e.target || e.target.id !== "fillSearch" || e.target.value.trim() || (S.sheet && SKALL === S.sheet.id)) return;
+  app.querySelectorAll('#fillList .row[data-nosk]').forEach(function(r){ r.hidden = true; }); });
+/* Auto-fill open: as before (the first free teammate who isn't away), but only someone who can do the position */
+var baseAutofillSk = A.autofill;
+A.autofill = function(d, el){ if (d && d.t === "copy") return baseAutofillSk(d, el);
+  return onlyMine(function(){ var sv = svc(S.adminSid), n = 0; if (!sv) return;
+    S.slots.forEach(function(x){ if (x.sid !== sv.id || (x.person && x.status !== "declined")) return;
+      var pick = (POOL[x.team] || []).filter(function(p){ return canDoRole(x.team, p, x.role) && !servingAt(sv.id, p) && !blockedOn(p, sv); })[0];
+      if (pick) { x.person = pick; x.status = "confirmed"; x.dirty = true; n++; } });
+    S.sheet = null; toast(n ? "Filled " + n + " spot" + (n > 1 ? "s" : "") + " with people who are free. Check, then publish." : "No one free for the open spots."); render.same = true; render(); }); };
+
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });
