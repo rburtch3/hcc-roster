@@ -6,6 +6,7 @@ import { handleSignOut, handleHandoff } from "./hub.js";
 import { handleRename, renameOnce } from "./rename.js";
 import { addServiceOnce } from "./addsvc.js";
 import { phoneFillOnce } from "./phonefill.js";
+import { mergeOnce } from "./merge.js";
 import { extendDaily } from "./extend.js";
 import { waNotice } from "./wanotice.js";
 import { gapTick, gapView } from "./gapalert.js";
@@ -58,6 +59,8 @@ export class RosterStore extends DurableObject {
     try { const r = await phoneFillOnce(this, this.env.PHONE_FILL, () => this.backupNow("before phone fill"), now); if (r) console.log("Phone numbers filled: " + r.filled.length); } catch (e) { console.log("Phone numbers not filled: " + e.message); }
     /* once (Dec 17): areas of interest move out of the roster into their own item, so only admins, team leaders and the person see them (src/interests.js) */
     try { if (await moveInterestsOnce(this)) console.log("Areas of interest moved"); } catch (e) { console.log("Areas of interest not moved: " + e.message); }
+    /* once (Dec 17): duplicate people merged into one, keeping the proper-case full name, after a backup (src/merge.js) */
+    try { const r = await mergeOnce(this, MERGE_GROUPS, "mergedDupes1217", () => this.backupAs("pre-merge:" + now, "merge duplicates"), now); if (r) console.log("People merged: " + JSON.stringify(r)); } catch (e) { console.log("People not merged: " + e.message); }
     /* once a day (Dec 17, HYD-43): weekly services get draft dates out to 12 weeks when they run low (src/extend.js) */
     try { const m = await extendDaily(this, now); if (m) console.log("Roster dates added: " + JSON.stringify(m)); } catch (e) { console.log("Roster dates not extended: " + e.message); }
     /* suggested changes still waiting for Linear (src/suggest.js) */
@@ -103,6 +106,13 @@ export class RosterStore extends DurableObject {
   async alertCheck(now = Date.now(), full = false) { return alertCheck(this, this.env, { now, full }); }
   async alertTest() { return alertTest(this, this.env); }
 }
+
+/** Dec 17, owner: "merge each group into one person, keeping the proper-case full name" (src/merge.js mergeOnce). */
+const MERGE_GROUPS = [
+  { keep: "Paul Pallikonda", dups: ["Paul", "PAUL PALLIKONDA"] },
+  { keep: "Yamini Govada", dups: ["Yamani"] },
+  { keep: "Mona Lin", dups: ["Mona"] },
+];
 
 /** The Google Sheet sync was removed on Dec 2 ("Remove the google sheet connection to the app"). These are the keys it
     kept in the store. dropOldSheetData deletes them (and any other "sheet…" key) once, from the first heartbeat after

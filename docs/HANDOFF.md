@@ -81,5 +81,8 @@ The newest rollback branches are listed with `git branch -r | grep good`.
 
 - Retire the old `hcc-rota` Worker and repo (ask Ryan before deleting anything).
 - Test SMS and email sign-in on real phones (HYD-44; checked in a browser Dec 17, phone test is Ryan's).
+- Duplicate people merged (Dec 17, `src/merge.js`): "Paul" and "PAUL PALLIKONDA" into "Paul Pallikonda", "Yamani"
+  into "Yamini Govada", "Mona" into "Mona Lin", once from the heartbeat after a `pre-merge:` backup. The report is kept
+  in the store item `mergedDupes1217`. There is no merge button: `mergeOnce` with a new group list and flag does it again.
 - Phone numbers (HYD-42, Dec 17): the Sheet's numbers were filled in once by `src/phonefill.js` from the Worker
   secret `PHONE_FILL` (deleted after it ran). Who still has no number: the Dashboard's "No WhatsApp number" list.
