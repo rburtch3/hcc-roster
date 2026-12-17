@@ -105,9 +105,9 @@ function wdSvcCard(sv, next){
   h += '<div class="wd-nums">' + num("ok", f, "Filled", "confirmed") + num("warn", op.length, "Open", "open") + num("late", ct.length, "Can't", "declined") + '</div>';
   /* the spots to fill: each opens the spot's own sheet (pick someone, flag, note), as Schedule does */
   var need = wdSortSpots(op.concat(ct)), show = need.slice(0, 5);
-  h += '<div class="wd-ol">' + (need.length ? '<div class="wd-g">' + show.map(function(x){ var hn = on("bids") && !x.person ? hands(x).length : 0;
+  h += '<div class="wd-ol">' + (need.length ? '<div class="wd-g">' + show.map(function(x){ 
       return '<div class="row tap" tabindex="0" data-wnav data-a="sheet" data-s="fill" data-id="' + esc(x.id) + '" title="Fill this spot"><div class="m"><div class="t">' + esc(x.role) + '</div><div class="s">' + esc(x.team) + (wdCant(x) ? ' · ' + esc(x.person) + ' can\'t' : '') + '</div></div>'
-        + (hn ? '<span class="chip c-acc">' + hn + ' hand' + (hn > 1 ? 's' : '') + ' up</span>' : wdCant(x) ? '<span class="chip c-late">Can\'t</span>' : '') + '<span class="wd-fill" aria-hidden="true">Fill</span></div>'; }).join("") + '</div>'
+        + (wdCant(x) ? '<span class="chip c-late">Can\'t</span>' : '') + '<span class="wd-fill" aria-hidden="true">Fill</span></div>'; }).join("") + '</div>'
       + (need.length > show.length ? '<button class="wd-more" data-a="openSvc" data-id="' + esc(sv.id) + '">' + (need.length - show.length) + ' more to fill ›</button>' : '')
     : '<div class="wd-all">' + (sl.length ? 'Every spot is filled.' : 'No spots for your teams.') + '</div>') + '</div>';
   h += '<div class="wd-sf">' + WIDE.btn("Schedule", { a: "openSvc", id: sv.id }, { title: "Open in Schedule" }) + WIDE.btn("Grid", { a: "wdGrid", id: sv.id }, { title: "Open in the Grid" })
@@ -134,8 +134,8 @@ function wdLaterTable(){ var svs = wdLater(), byId = {}, rows = [];
       html: function(r){ return esc(dShort(r.sv.date)) + '<div class="wd-tsv">' + esc(wdName(r.sv)) + '</div>'; } },
     { k: "team", label: "Team", sort: function(r){ return r.x.team; }, html: function(r){ return esc(r.x.team); } },
     { k: "role", label: "Role", sort: function(r){ return r.x.role; }, html: function(r){ return esc(r.x.role); } },
-    { k: "st", label: "Status", w: "130px", sort: function(r){ return wdCant(r.x) ? 1 : 0; }, html: function(r){ var hn = on("bids") && !r.x.person ? hands(r.x).length : 0;
-      return (wdCant(r.x) ? '<span class="chip c-late">' + esc(r.x.person) + ' can\'t</span>' : hn ? '<span class="chip c-acc">' + hn + ' hand' + (hn > 1 ? 's' : '') + ' up</span>' : '<span class="chip c-warn">Open</span>')
+    { k: "st", label: "Status", w: "130px", sort: function(r){ return wdCant(r.x) ? 1 : 0; }, html: function(r){
+      return (wdCant(r.x) ? '<span class="chip c-late">' + esc(r.x.person) + ' can\'t</span>' : '<span class="chip c-warn">Open</span>')
         + (r.sv.published ? '' : ' <span class="chip c-mut">Draft</span>'); } },
     { k: "go", label: "", w: "64px", cls: "wr", html: function(){ return '<span class="wd-fill" aria-hidden="true">Fill</span>'; } } ];
   return '<div class="wd-otw">' + WIDE.table({ id: "wdLater", sort: "date", dir: 1, cols: cols, rows: rows,

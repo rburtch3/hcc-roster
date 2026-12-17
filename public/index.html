@@ -347,7 +347,6 @@ button.stat:active{background:var(--track)}
             <li><span class="y">NEW</span><span><b>Spot notes</b> <span class="t">on the volunteer's card and serve details</span></span></li>
             <li><span class="y">NEW</span><span><b>Templates</b> <span class="t">save a line-up and drop it on another date</span></span></li>
             <li><span class="y">NEW</span><span><b>Swaps</b> <span class="t">Requested, Accepted, Leader approved; the other volunteer accepts</span></span></li>
-            <li><span class="y">NEW</span><span><b>Hands up on open spots</b> <span class="t">leader sees everyone and picks one</span></span></li>
             <li><span class="y">NEW</span><span><b>Event banners</b> <span class="t">Baptism Sunday on schedule, dashboard, cards</span></span></li>
             <li><span class="y">NEW</span><span><b>Volunteer home</b> <span class="t">serve today or day off, week with dots</span></span></li>
             <li><span class="y">NEW</span><span><b>Badges</b> <span class="t">counts on tabs</span></span></li>
@@ -362,8 +361,7 @@ button.stat:active{background:var(--track)}
           <ul class="kept">
             <li><span class="y">KEPT</span><span><b>Home with your next shift</b> <span class="t">as "You serve Sunday" with Confirm or Can't make it</span></span></li>
             <li><span class="y">KEPT</span><span><b>Shift details</b> <span class="t">with call time, who's serving with you, order of service, checklist</span></span></li>
-            <li><span class="y">KEPT</span><span><b>Shift pool</b> <span class="t">as Open spots with "I can serve"</span></span></li>
-            <li><span class="y">KEPT</span><span><b>Trade and cover</b> <span class="t">as Swap and Give away, with the Requested, Accepted, Leader approved tracker</span></span></li>
+            <li><span class="y">KEPT</span><span><b>Trade and cover</b> <span class="t">as Swap and Can't serve, with the Requested, Accepted, Leader approved tracker</span></span></li>
             <li><span class="y">KEPT</span><span><b>Availability and time off</b> <span class="t">as regular services and blockout dates</span></span></li>
             <li><span class="y">KEPT</span><span><b>Manager approvals</b> <span class="t">in one Requests list</span></span></li>
             <li><span class="y">KEPT</span><span><b>Find who's available</b> <span class="t">when filling a spot, with blocked-out and already-serving shown</span></span></li>
@@ -509,7 +507,6 @@ function statusChip(x){
   return '<span class="chip c-ok">Rostered</span>';
 }
 function pendingReqs(){ return S.requests.filter(function(r){ return r.state === "pending"; }); }
-function openFor(person){ var t = teamsOf(person); return S.slots.filter(function(x){ return x.status === "open" && t.indexOf(x.team) >= 0 && svc(x.sid).published !== false && svc(x.sid).date >= TODAY; }); }
 function servingAt(sid, person){ return S.slots.some(function(x){ return x.sid === sid && x.person === person && x.status !== "declined"; }); }
 function blockedOn(person, sv){ return (S.blockouts[person] || []).some(function(b){ return b.fromIso && sv.date >= b.fromIso && sv.date <= (b.toIso || b.fromIso); }); }
 /* real-data helpers */
@@ -567,7 +564,7 @@ function header(title, opts){
 function tabbar(){
   var t = S.view === "admin"
     ? [["dash","Dashboard",ICON.dash],["sched","Schedule",ICON.cal],["reqs","Requests",ICON.inbox, pendingReqs().length],["msgs","Messages",ICON.chat],["more","More",ICON.more]]
-    : [["home","Home",ICON.home],["sched","Schedule",ICON.cal],["pool","Open spots",ICON.pool, openFor(ME).length],["msgs","Messages",ICON.chat],["more","More",ICON.more]];
+    : [["home","Home",ICON.home],["sched","Schedule",ICON.cal],["msgs","Messages",ICON.chat],["more","More",ICON.more]];
   var cur = S.tab[S.view];
   return '<nav class="tabs">' + t.map(function(x){
     return '<button data-a="tab" data-v="' + x[0] + '"' + (x[0] === cur && !S.stack.length ? ' aria-current="page"' : '') + '>' + x[2] + (x[3] ? '<span class="dot">' + x[3] + '</span>' : '') + x[1] + '</button>';
@@ -613,13 +610,11 @@ SCREENS["vol:home"] = function(){
       + '<div class="w">' + esc(when(nsv)) + ', ' + SVC[nsv.svc].call + '</div>'
       + '<div class="r">' + esc(next.role) + ' · ' + esc(next.team) + ' · ' + SVC[nsv.svc].name + ' at ' + SVC[nsv.svc].time + '</div>'
       + (next.status !== "declined"
-        ? '<div class="btns two" style="margin-top:14px"><button class="btn" data-a="detail" data-id="' + next.id + '">Details</button><button class="btn ghost" data-a="sheet" data-s="change" data-id="' + next.id + '">Swap or give away</button></div>'
+        ? '<div class="btns two" style="margin-top:14px"><button class="btn" data-a="detail" data-id="' + next.id + '">Details</button><button class="btn ghost" data-a="sheet" data-s="change" data-id="' + next.id + '">Swap</button></div>'
         : '<div class="btns two" style="margin-top:14px"><button class="btn" data-a="confirm" data-id="' + next.id + '">Confirm</button><button class="btn ghost" data-a="sheet" data-s="cant" data-id="' + next.id + '">Can\'t make it</button></div>')
       + '</div>';
     body += '<div class="lbl">Serving with you</div><div class="grp">' + team.slice(0,3).map(function(x){ return '<div class="row"><span class="av">' + initials(x.person) + '</span><div class="m"><div class="t">' + esc(x.person) + '</div><div class="s">' + esc(x.role) + '</div></div>' + statusChip(x) + '</div>'; }).join("") + '</div>';
   }
-  var open = openFor(ME);
-  if (open.length) body += '<div class="lbl">Open spots for you<a data-a="tab" data-v="pool">See all</a></div><div class="grp">' + open.slice(0,2).map(function(x){ var sv = svc(x.sid); return '<div class="row tap" data-a="tab" data-v="pool"><div class="m"><div class="t">' + esc(x.role) + '</div><div class="s">' + dShort(sv.date) + ' · ' + sv.svc + '</div></div>' + (S.pendingMine[x.id] ? '<span class="chip c-acc">Asked</span>' : '<span class="chip c-warn">Open</span>') + '</div>'; }).join("") + '</div>';
   body += '<div class="lbl">Upcoming<a data-a="tab" data-v="sched">Schedule</a></div><div class="grp">' + m.slice(1,4).map(function(x){ var sv = svc(x.sid); return '<div class="row tap" data-a="detail" data-id="' + x.id + '"><div class="m"><div class="t">' + dShort(sv.date) + ' · ' + SVC[sv.svc].call + '</div><div class="s">' + esc(x.role) + ' · ' + SVC[sv.svc].name + '</div></div>' + statusChip(x) + '<span class="chev">›</span></div>'; }).join("") + '</div>';
   var a = S.announcements[0];
   if (a) body += '<div class="lbl">Announcement<a data-a="tab" data-v="msgs">All</a></div><div class="card ann"><div class="t">' + esc(a.title) + '</div><p>' + esc(a.text) + '</p><span class="small">' + esc(a.who) + ' · ' + esc(a.when) + '</span></div>';
@@ -640,15 +635,6 @@ SCREENS["vol:sched"] = function(){
     body += '<p class="small mt" style="margin-left:4px">Showing your team' + (teamsOf(ME).length > 1 ? 's' : '') + ', ' + esc(teamsOf(ME).join(", ") || "none yet") + '. Leaders see every team.</p>';
   }
   return { head: header("Schedule"), body: body };
-};
-SCREENS["vol:pool"] = function(){
-  var open = openFor(ME);
-  var body = '<p class="small" style="margin:0 4px 12px">Spots on your teams that still need someone. Tap I can serve; your leader approves it.</p>';
-  body += open.length ? '<div class="grp">' + open.map(function(x){ var sv = svc(x.sid); var asked = S.pendingMine[x.id];
-    return '<div class="row"><div class="m"><div class="t">' + esc(x.role) + '</div><div class="s">' + dShort(sv.date) + ' · ' + SVC[sv.svc].name + ' · ' + SVC[sv.svc].call + ' call</div></div>' + (asked ? '<span class="chip c-acc">Waiting for leader</span>' : '<button class="btn sm" data-a="pickup" data-id="' + x.id + '">I can serve</button>') + '</div>'; }).join("") + '</div>' : '<div class="empty">Every spot on your teams is filled. 🎉</div>';
-  var gives = S.requests.filter(function(r){ return r.kind === "giveaway" && r.state === "pending" && teamsOf(ME).indexOf(slot(r.slot).team) >= 0; });
-  if (gives.length) body += '<div class="lbl">Someone needs cover</div><div class="grp">' + gives.map(function(r){ var x = slot(r.slot), sv = svc(x.sid); return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + ' · ' + esc(x.role) + '</div><div class="s">' + dShort(sv.date) + ' · ' + sv.svc + '</div></div><button class="btn sm soft" data-a="cover" data-id="' + r.id + '">Cover</button></div>'; }).join("") + '</div>';
-  return { head: header("Open spots"), body: body };
 };
 function msgsBody(){
   var body = '<div class="seg"><button data-a="msgTab" data-v="ann"' + (S.msgTab === "ann" ? ' aria-current="true"' : '') + '>Announcements</button><button data-a="msgTab" data-v="chats"' + (S.msgTab === "chats" ? ' aria-current="true"' : '') + '>Chats</button></div>';
@@ -680,14 +666,14 @@ SCREENS.detail = function(o){
   body += '<div class="lbl">Serving with you</div><div class="grp">' + with_.map(function(y){ return '<div class="row"><span class="av' + (y.person ? '' : ' g') + '">' + (y.person ? initials(y.person) : '?') + '</span><div class="m"><div class="t">' + esc(y.person || "Open spot") + '</div><div class="s">' + esc(y.role) + '</div></div>' + statusChip(y) + '</div>'; }).join("") + '</div>';
   body += planBlock(sv);
   if (x.team === "Media") body += '<div class="lbl">Your checklist</div><div class="grp">' + ["Load slides and lyrics","Test clicker and stage display","Sermon notes from Pastor","Countdown at 9:55"].map(function(t,i){ return '<label class="row tap"><input type="checkbox" ' + (i===0?'checked':'') + ' style="width:20px;height:20px;accent-color:var(--accent)"><div class="m"><div class="t" style="font-weight:500">' + t + '</div></div></label>'; }).join("") + '</div>';
-  if (me) body += '<div class="btns"><button class="btn sec" data-a="sheet" data-s="change" data-id="' + x.id + '">Swap or give away</button><button class="btn soft" data-a="ics" data-id="' + x.id + '">Add to calendar</button></div>';
+  if (me) body += '<div class="btns"><button class="btn sec" data-a="sheet" data-s="change" data-id="' + x.id + '">Swap</button><button class="btn soft" data-a="ics" data-id="' + x.id + '">Add to calendar</button></div>';
   return { head: header("Serve details"), body: body };
 };
 SCREENS.notifs = function(){
   return { head: header("Notifications", { right: '<button class="ic" data-a="push" data-s="notifSettings" aria-label="Settings" style="font-size:20px">⚙︎</button>' }), body: (S.notifs.length ? '' : '<div class="empty">Nothing yet.</div>') + '<div class="grp">' + S.notifs.map(function(n){ return '<div class="row"><span class="av">HC</span><div class="m"><div class="t">' + esc(n.t) + '</div><div class="s">' + esc(n.s) + '</div></div><span class="small">' + esc(n.when) + '</span></div>'; }).join("") + '</div>' };
 };
 SCREENS.notifSettings = function(){
-  var opts = [["push","Push notifications","On your phone's lock screen"],["sched","Schedule","When you're put on the roster or it changes"],["pool","Open spots","When a spot opens on your team"],["ann","Announcements","From your leaders"],["msgs","Messages","Chats you're in"],["wa","Also on WhatsApp","A copy of schedule messages"],["cal","Calendar sync","Your serves in your phone calendar"]];
+  var opts = [["push","Push notifications","On your phone's lock screen"],["sched","Schedule","When you're put on the roster or it changes"],["ann","Announcements","From your leaders"],["msgs","Messages","Chats you're in"],["wa","Also on WhatsApp","A copy of schedule messages"],["cal","Calendar sync","Your serves in your phone calendar"]];
   return { head: header("Notifications"), body: '<div class="grp">' + opts.map(function(o){ return '<label class="row tap"><div class="m"><div class="t">' + o[1] + '</div><div class="s">' + o[2] + '</div></div><input type="checkbox" class="tog" data-a="setting" data-k="' + o[0] + '"' + (S.settings[o[0]] ? ' checked' : '') + '></label>'; }).join("") + '</div>' };
 };
 SCREENS.avail = function(){
@@ -795,9 +781,9 @@ SHEETS.cant = function(o){ var x = slot(o.id), sv = svc(x.sid);
     + '<label class="fl" for="cantNote">Note to your leader (optional)</label><textarea class="field" id="cantNote" placeholder="Anything they should know"></textarea>'
     + '<div class="btns"><button class="btn danger" data-a="cantDo" data-id="' + x.id + '">Ask my leader</button><button class="btn sec" data-a="closeSheet">Never mind</button></div>'; };
 SHEETS.change = function(o){ var x = slot(o.id), sv = svc(x.sid);
-  return '<h4>Swap or give away</h4><p class="s">' + esc(x.role) + ', ' + dShort(sv.date) + ' ' + sv.svc + '</p><div class="grp">'
+  return '<h4>Swap</h4><p class="s">' + esc(x.role) + ', ' + dShort(sv.date) + ' ' + sv.svc + '</p><div class="grp">'
     + '<div class="row tap" data-a="sheet" data-s="swap" data-id="' + x.id + '"><div class="m"><div class="t">Swap with someone</div><div class="s">They take this, you take one of theirs</div></div><span class="chev">›</span></div>'
-    + '<div class="row tap" data-a="giveaway" data-id="' + x.id + '"><div class="m"><div class="t">Give it away</div><div class="s">Post to Open spots; anyone on Media can take it</div></div><span class="chev">›</span></div></div>'
+    + '</div>'
     + '<p class="small mt">Either way, your leader approves before anything changes.</p>'; };
 SHEETS.swap = function(o){ var x = slot(o.id);
   return '<h4>Swap with</h4><p class="s">People on ' + esc(x.team) + ' who are free then.</p><div class="grp">' + POOL[x.team].filter(function(p){ return p !== ME; }).map(function(p){ var busy = servingAt(x.sid, p);
@@ -846,9 +832,7 @@ var A = {
   confirm: function(d){ var x = slot(d.id); x.status = "confirmed"; toast("Confirmed. See you " + when(svc(x.sid)) + "!"); render.same = true; render(); },
   pickReason: function(d, el){ el.parentNode.querySelectorAll("button").forEach(function(b){ b.setAttribute("aria-pressed", String(b === el)); }); },
   cantDo: function(d){ var x = slot(d.id); x.status = "declined"; var note = (document.getElementById("cantNote") || {}).value; S.requests.unshift({ id: "r" + Date.now(), kind: "cant", slot: x.id, from: ME, state: "pending", note: note || "Travelling" }); S.sheet = null; S.stack = []; toast(leaderOf(x.team) + " knows. Thanks for telling us early."); render(); },
-  giveaway: function(d){ var x = slot(d.id); S.requests.unshift({ id: "r" + Date.now(), kind: "giveaway", slot: x.id, from: ME, state: "pending", note: "Posted to Open spots" }); S.sheet = null; toast("Posted to Open spots. You're still on until someone takes it."); render.same = true; render(); },
   swapWith: function(d){ S.requests.unshift({ id: "r" + Date.now(), kind: "swap", slot: d.id, from: ME, to: d.p, stage: 1, state: "pending" }); S.sheet = null; toast("Asked " + d.p + ". Then your leader approves."); render.same = true; render(); },
-  pickup: function(d){ S.pendingMine[d.id] = 1; S.requests.unshift({ id: "r" + Date.now(), kind: "pickup", slot: d.id, from: ME, state: "pending" }); toast("Sent to your leader for approval"); render.same = true; render(); },
   approve: function(d){ var r = req(d.id); r.state = "approved"; var x = r.slot && slot(r.slot);
     if (r.kind === "swap") { x.person = r.to; x.status = "confirmed"; r.stage = 3; }
     if (r.kind === "pickup") { x.person = r.from; x.status = "confirmed"; S.requests.forEach(function(o){ if (o !== r && o.kind === "pickup" && o.slot === r.slot && o.state === "pending") o.state = "declined"; }); }
@@ -860,7 +844,6 @@ var A = {
   assignCover: function(d){ var r = req(d.id), x = slot(r.slot); x.person = d.p; x.status = "confirmed"; x.dirty = true; r.state = "approved"; S.stack.pop(); toast(d.p + " is on. Publish to tell them."); render(); },
   assign: function(d){ var x = slot(d.id); x.person = d.p; x.status = "confirmed"; x.dirty = true; S.sheet = null; toast(d.p + " added. Publish to tell them."); render.same = true; render(); },
   clearSlot: function(d){ var x = slot(d.id); x.person = null; x.status = "open"; x.dirty = true; S.sheet = null; render.same = true; render(); },
-  postOpen: function(d){ var x = slot(d.id); x.person = null; x.status = "open"; S.sheet = null; toast("Posted. Volunteers on " + x.team + " can say I can serve."); render.same = true; render(); },
   autofill: function(d){ var sv = svc(S.adminSid), n = 0; S.slots.forEach(function(x){ if (x.sid === sv.id && (!x.person || x.status === "declined")) { var pick = POOL[x.team].filter(function(p){ return !servingAt(sv.id, p) && !blockedOn(p, sv); })[0]; if (pick) { x.person = pick; x.status = "confirmed"; x.dirty = true; n++; } } }); S.sheet = null; toast(n ? "Filled " + n + " spot" + (n > 1 ? "s" : "") + " with people who are free. Check, then publish." : "No one free for the open spots."); render.same = true; render(); },
   useTemplate: function(d){ S.sheet = null; toast("Applied \"" + d.t + "\" to empty spots (test copy)"); render.same = true; render(); },
   publish: function(){ var sv = svc(S.adminSid); sv.published = true; var n = S.slots.filter(function(x){ return x.dirty; }).length; S.slots.forEach(function(x){ x.dirty = false; }); S.sheet = null; toast("Published. " + (n ? n + " volunteer" + (n > 1 ? "s" : "") + " notified." : "Volunteers can see it now.")); render.same = true; render(); },
@@ -888,7 +871,7 @@ app.addEventListener("submit", function(e){ e.preventDefault(); var f = e.target
 document.querySelectorAll(".switch button").forEach(function(b){ b.addEventListener("click", function(){ S.view = b.dataset.v; S.stack = []; S.sheet = null; render(); }); });
 var JUMPS = {
   admin: [["Dashboard", function(){ A.tab({ v: "dash" }); }], ["Schedule, Sun AM", function(){ A.openSvc({ id: "s0" }); }], ["Find who's available", function(){ A.openSvc({ id: "s0" }); var o = S.slots.filter(function(x){ return x.sid === "s0" && x.status === "open"; })[0]; S.sheet = { s: "fill", id: o.id }; render(); }], ["Publish", function(){ A.openSvc({ id: "s5" }); S.sheet = { s: "publish" }; render(); }], ["Requests", function(){ A.tab({ v: "reqs" }); }], ["Swap tracker", function(){ A.tab({ v: "reqs" }); push("reqDetail", { id: "r1" }); }], ["New announcement", function(){ A.tab({ v: "msgs" }); S.sheet = { s: "announce" }; render(); }], ["Service notes", function(){ A.tab({ v: "more" }); push("notes"); }], ["Team", function(){ A.tab({ v: "more" }); push("contacts"); }]],
-  vol: [["Home", function(){ A.tab({ v: "home" }); }], ["Serve details", function(){ A.tab({ v: "home" }); push("detail", { id: mine()[0].id }); }], ["Can't make it", function(){ A.tab({ v: "home" }); S.sheet = { s: "cant", id: mine()[0].id }; render(); }], ["Swap or give away", function(){ A.tab({ v: "home" }); S.sheet = { s: "change", id: mine()[0].id }; render(); }], ["Open spots", function(){ A.tab({ v: "pool" }); }], ["My schedule", function(){ A.tab({ v: "sched" }); }], ["Availability", function(){ A.tab({ v: "more" }); push("avail"); }], ["Group chat", function(){ A.tab({ v: "msgs" }); S.msgTab = "chats"; push("chat", { id: "c1" }); }], ["Notifications", function(){ A.tab({ v: "home" }); push("notifs"); }]]
+  vol: [["Home", function(){ A.tab({ v: "home" }); }], ["Serve details", function(){ A.tab({ v: "home" }); push("detail", { id: mine()[0].id }); }], ["Can't make it", function(){ A.tab({ v: "home" }); S.sheet = { s: "cant", id: mine()[0].id }; render(); }], ["Swap", function(){ A.tab({ v: "home" }); S.sheet = { s: "change", id: mine()[0].id }; render(); }], ["Open spots", function(){ A.tab({ v: "pool" }); }], ["My schedule", function(){ A.tab({ v: "sched" }); }], ["Availability", function(){ A.tab({ v: "more" }); push("avail"); }], ["Group chat", function(){ A.tab({ v: "msgs" }); S.msgTab = "chats"; push("chat", { id: "c1" }); }], ["Notifications", function(){ A.tab({ v: "home" }); push("notifs"); }]]
 };
 var jumpBox = document.getElementById("jumps");
 function drawJumps(){
@@ -903,7 +886,6 @@ function drawJumps(){
 function on(id){ return !S.feat || S.feat[id] !== false; }
 function isoAdd(iso, n){ var d = dt(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); }
 function slotAt(s, sid, team, role){ return s.slots.filter(function(x){ return x.sid === sid && x.team === team && x.role === role; })[0]; }
-function hands(x){ return S.requests.filter(function(r){ return r.kind === "pickup" && r.slot === x.id && r.state === "pending"; }); }
 function evOn(date){ return on("events") ? S.events.filter(function(e){ return e.date === date; }) : []; }
 function evTag(date){ return evOn(date).map(function(e){ return ' <span class="chip c-acc">' + esc(e.title) + '</span>'; }).join(""); }
 function evBanner(date){ return evOn(date).map(function(e){ return '<div class="evb"><b>' + esc(e.title) + '</b>' + (e.note ? '<span>' + esc(e.note) + '</span>' : '') + '</div>'; }).join(""); }
@@ -959,7 +941,7 @@ pendingReqs = function(){ return S.requests.filter(function(r){ return r.state =
 tabbar = function(){
   var t = S.view === "admin"
     ? [["dash","Dashboard",ICON.dash],["sched","Schedule",ICON.cal],["reqs","Requests",ICON.inbox, pendingReqs().length],["msgs","Messages",ICON.chat],["more","More",ICON.more]]
-    : [["home","Home",ICON.home],["sched","Schedule",ICON.cal],["pool","Open spots",ICON.pool, openFor(ME).length],["msgs","Messages",ICON.chat],["more","More",ICON.more, todosLeft()]];
+    : [["home","Home",ICON.home],["sched","Schedule",ICON.cal],["msgs","Messages",ICON.chat],["more","More",ICON.more, todosLeft()]];
   var cur = S.tab[S.view];
   return '<nav class="tabs">' + t.map(function(x){
     return '<button data-a="tab" data-v="' + x[0] + '"' + (x[0] === cur && !S.stack.length ? ' aria-current="page"' : '') + '>' + x[2] + (x[3] && on("badges") ? '<span class="dot">' + x[3] + '</span>' : '') + x[1] + '</button>';
@@ -1003,13 +985,11 @@ SCREENS["vol:home"] = function(){
       + evOn(nsv.date).map(function(e){ return '<div class="hnote"><b>' + esc(e.title) + '</b></div>'; }).join("")
       + (on("notes") && next.note ? '<div class="hnote">Note: ' + esc(next.note) + '</div>' : '')
       + (next.status !== "declined"
-        ? '<div class="btns two" style="margin-top:14px"><button class="btn" data-a="detail" data-id="' + next.id + '">Details</button><button class="btn ghost" data-a="sheet" data-s="change" data-id="' + next.id + '">Swap or give away</button></div>'
+        ? '<div class="btns two" style="margin-top:14px"><button class="btn" data-a="detail" data-id="' + next.id + '">Details</button><button class="btn ghost" data-a="sheet" data-s="change" data-id="' + next.id + '">Swap</button></div>'
         : '<div class="btns two" style="margin-top:14px"><button class="btn" data-a="confirm" data-id="' + next.id + '">Confirm</button><button class="btn ghost" data-a="sheet" data-s="cant" data-id="' + next.id + '">Can\'t make it</button></div>')
       + '</div>';
     body += '<div class="lbl">Serving with you</div><div class="grp">' + team.slice(0,3).map(function(x){ return '<div class="row"><span class="av">' + initials(x.person) + '</span><div class="m"><div class="t">' + esc(x.person) + '</div><div class="s">' + esc(x.role) + '</div></div>' + statusChip(x) + '</div>'; }).join("") + '</div>';
   }
-  var open = openFor(ME);
-  if (open.length) body += '<div class="lbl">Open spots for you<a data-a="tab" data-v="pool">See all</a></div><div class="grp">' + open.slice(0,2).map(function(x){ var sv = svc(x.sid); return '<div class="row tap" data-a="tab" data-v="pool"><div class="m"><div class="t">' + esc(x.role) + '</div><div class="s">' + dShort(sv.date) + ' · ' + sv.svc + '</div></div>' + (S.pendingMine[x.id] ? '<span class="chip c-acc">Hand raised</span>' : '<span class="chip c-warn">Open</span>') + '</div>'; }).join("") + '</div>';
   body += '<div class="lbl">Upcoming<a data-a="tab" data-v="sched">Schedule</a></div><div class="grp">' + m.slice(1,4).map(function(x){ var sv = svc(x.sid); return '<div class="row tap" data-a="detail" data-id="' + x.id + '"><div class="m"><div class="t">' + dShort(sv.date) + ' · ' + SVC[sv.svc].call + evTag(sv.date) + '</div><div class="s">' + esc(x.role) + ' · ' + SVC[sv.svc].name + '</div></div>' + statusChip(x) + '<span class="chev">›</span></div>'; }).join("") + '</div>';
   var sh = visibleShouts()[0];
   if (sh) body += '<div class="lbl">Shout-out<a data-a="tab" data-v="msgs">All</a></div>' + shoutCard(sh);
@@ -1033,22 +1013,12 @@ SCREENS["vol:sched"] = function(){
   }
   return { head: header("Schedule"), body: body };
 };
-SCREENS["vol:pool"] = function(){
-  var open = openFor(ME);
-  var body = '<p class="small" style="margin:0 4px 12px">' + (on("bids") ? 'Spots on your teams that still need someone. Raise your hand; your leader picks who serves.' : 'Spots on your teams that still need someone. Message your leader if you can take one.') + '</p>';
-  body += open.length ? '<div class="grp">' + open.map(function(x){ var sv = svc(x.sid), asked = S.pendingMine[x.id], others = hands(x).filter(function(r){ return r.from !== ME; }).length;
-    return '<div class="row"><div class="m"><div class="t">' + esc(x.role) + evTag(sv.date) + '</div><div class="s">' + dShort(sv.date) + ' · ' + SVC[sv.svc].name + ' · ' + SVC[sv.svc].call + ' call' + (on("bids") && others ? ' · ' + others + ' other' + (others > 1 ? 's' : '') + ' raised a hand' : '') + '</div></div>'
-      + (!on("bids") ? '<span class="chip c-warn">Open</span>' : asked ? '<span class="chip c-acc">Hand raised</span>' : '<button class="btn sm" data-a="pickup" data-id="' + x.id + '">I can serve</button>') + '</div>'; }).join("") + '</div>' : '<div class="empty">Every spot on your teams is filled. 🎉</div>';
-  var gives = S.requests.filter(function(r){ return r.kind === "giveaway" && r.state === "pending" && teamsOf(ME).indexOf(slot(r.slot).team) >= 0; });
-  if (gives.length) body += '<div class="lbl">Someone needs cover</div><div class="grp">' + gives.map(function(r){ var x = slot(r.slot), sv = svc(x.sid); return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + ' · ' + esc(x.role) + '</div><div class="s">' + dShort(sv.date) + ' · ' + sv.svc + '</div></div><button class="btn sm soft" data-a="cover" data-id="' + r.id + '">Cover</button></div>'; }).join("") + '</div>';
-  return { head: header("Open spots"), body: body };
-};
 SCREENS["vol:more"] = function(){
   var left = todosLeft();
   var body = '<div class="card" style="display:flex;gap:12px;align-items:center"><span class="av" style="width:52px;height:52px;font-size:17px">' + initials(ME || "?") + '</span><div><div class="t" style="font:700 18px/22px var(--font)">' + esc(ME) + '</div><div class="small">' + esc(teamsOf(ME).join(" · ") || "Volunteer") + '</div></div></div>'
     + '<div class="lbl">Serving</div><div class="grp">'
     + row("Availability", "Dates you can't serve", "push", "avail")
-    + (on("swaps") ? row("My requests", "Swaps and give-aways, and where each stands", "push", "myReqs") : '')
+    + (on("swaps") ? row("My requests", "Your swaps and cover requests, and where each stands", "push", "myReqs") : '')
     + (on("onboarding") ? row("To-dos", left ? left + " to do" : "All done", "push", "todosVol") : '')
     + row("Team contacts", "Call, WhatsApp or thank your team", "push", "contacts") + '</div>'
     + '<div class="lbl">Settings</div><div class="grp">'
@@ -1084,7 +1054,7 @@ SCREENS.detail = function(o){
     body += '<div class="lbl">' + esc(k.title) + ' · by ' + esc(k.due) + '<span class="small" style="text-transform:none;letter-spacing:0">' + done + '/' + k.items.length + '</span></div><div class="grp">' + k.items.map(function(t, i){ var key = sv.id + "|" + k.id + "|" + i, tk = S.ticks[key];
       return '<label class="row tap"><input type="checkbox" data-a="tick" data-k="' + key + '"' + (tk ? ' checked' : '') + ' style="width:20px;height:20px;accent-color:var(--accent)"><div class="m"><div class="t" style="font-weight:500">' + esc(t) + '</div>' + (tk ? '<div class="s">Done by ' + esc(tk.by) + ' · ' + esc(tk.at) + '</div>' : '') + '</div></label>'; }).join("") + '</div>';
   });
-  if (me) body += '<div class="btns"><button class="btn sec" data-a="sheet" data-s="change" data-id="' + x.id + '">Swap or give away</button><button class="btn soft" data-a="ics" data-id="' + x.id + '">Add to calendar</button></div>';
+  if (me) body += '<div class="btns"><button class="btn sec" data-a="sheet" data-s="change" data-id="' + x.id + '">Swap</button><button class="btn soft" data-a="ics" data-id="' + x.id + '">Add to calendar</button></div>';
   return { head: header("Serve details"), body: body };
 };
 SCREENS.person = function(o){
@@ -1151,8 +1121,7 @@ SCREENS["admin:sched"] = function(){
     var sl = S.slots.filter(function(x){ return x.sid === sv.id && x.team === team; }); if (!sl.length && !spotEmptyTeam(sv, team)) return; /* its last spot removed: still there, with "+ Add spot" */
     var ks = ckFor(team, sv.svc);
     body += '<div class="lbl">' + team + '<span class="small" style="text-transform:none;letter-spacing:0">' + sl.filter(function(x){ return x.person && x.status !== "declined"; }).length + '/' + sl.length + '</span></div><div class="grp">' + sl.map(function(x){
-      var h = on("bids") && !x.person ? hands(x).length : 0;
-      var right = h ? '<span class="chip c-acc">' + h + ' hand' + (h > 1 ? 's' : '') + ' up</span>' : statusChip(x);
+      var right = statusChip(x);
       var draft = x.dirty ? (on("drafts") ? ' <span class="chip c-warn">Draft</span>' : '<span class="unpub" title="Not published"></span>') : '';
       return '<div class="row tap" data-a="sheet" data-s="fill" data-id="' + x.id + '"><span class="av' + (x.person && x.status !== "declined" ? '' : ' g') + '">' + (x.person ? initials(x.person) : '+') + '</span><div class="m"><div class="t">' + esc(x.person || "Fill this spot") + draft + '</div><div class="s">' + esc(x.role) + (on("notes") && x.note ? ' · Note: ' + esc(x.note) : '') + '</div></div>' + right + '</div>'; }).join("")
       + spotAddRow(sv, team)
@@ -1209,18 +1178,16 @@ SCREENS.eventsAdmin = function(){
 
 /* ---------- sheets ---------- */
 SHEETS.change = function(o){ var x = slot(o.id), sv = svc(x.sid);
-  return '<h4>' + (on("swaps") ? 'Swap or give away' : 'Give away') + '</h4><p class="s">' + esc(x.role) + ', ' + dShort(sv.date) + ' ' + sv.svc + '</p><div class="grp">'
+  return '<h4>' + 'Swap' + '</h4><p class="s">' + esc(x.role) + ', ' + dShort(sv.date) + ' ' + sv.svc + '</p><div class="grp">'
     + (on("swaps") ? '<div class="row tap" data-a="sheet" data-s="swap" data-id="' + x.id + '"><div class="m"><div class="t">Swap with someone</div><div class="s">They accept, then your leader approves</div></div><span class="chev">›</span></div>' : '')
-    + '<div class="row tap" data-a="giveaway" data-id="' + x.id + '"><div class="m"><div class="t">Give it away</div><div class="s">Post to Open spots; anyone on ' + esc(x.team) + ' can take it</div></div><span class="chev">›</span></div></div>'
+    + '</div>'
     + '<p class="small mt">Your leader approves before anything changes.</p>'; };
 SHEETS.fill = function(o){ var x = slot(o.id), sv = svc(x.sid), pick = on("picker");
   var people = POOL[x.team].map(function(p){ var st = blockedOn(p, sv) ? "blocked" : (servingAt(sv.id, p) && x.person !== p) ? "busy" : (S.regularBy && S.regularBy[p] && S.regularBy[p][sv.svc] === false) ? "off" : "free"; return { p: p, st: st }; });
   if (pick) people.sort(function(a,b){ var o = { free: 0, busy: 1, off: 2, blocked: 3 }; return o[a.st] - o[b.st]; });
   var lab = { free: ["Available","c-ok"], busy: ["Already serving","c-warn"], blocked: ["Away","c-late"], off: ["Doesn't do " + sv.svc, "c-warn"] };
-  var h = on("bids") && !x.person ? hands(x) : [];
   var out = '<h4>' + esc(x.role) + '</h4><p class="s">' + dShort(sv.date) + ' · ' + SVC[sv.svc].name + (x.person ? ' · now ' + esc(x.person) : ' · open') + '</p>';
-  if (h.length) out += '<div class="lbl" style="margin-top:4px">Raised their hand</div><div class="grp">' + h.map(function(r){ return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + '</div><div class="s">Asked to serve this spot</div></div><button class="btn sm" data-a="assignHand" data-id="' + r.id + '">Pick</button></div>'; }).join("") + '</div>';
-  out += '<div class="lbl"' + (h.length ? '' : ' style="margin-top:4px"') + '>' + (pick ? 'Find who\'s available' : 'Pick someone') + '</div><div class="grp">' + people.map(function(e){ return '<div class="row tap" data-a="assign" data-id="' + x.id + '" data-p="' + esc(e.p) + '"><span class="av' + (!pick || e.st === "free" ? '' : ' g') + '">' + initials(e.p) + '</span><div class="m"><div class="t">' + esc(e.p) + (e.p === x.person ? ' ✓' : '') + '</div>' + (pick ? '<div class="s">' + (wk(e.p) ? 'Serving ' + wk(e.p) + (wk(e.p) === 1 ? ' time' : ' times') + ' this week' : e.st === "blocked" ? 'Blocked out that day' : lastServedText(e.p, sv)) + '</div>' : '') + '</div>' + (pick ? '<span class="chip ' + lab[e.st][1] + '">' + lab[e.st][0] + '</span>' : '') + '</div>'; }).join("") + '</div>';
+  out += '<div class="lbl" style="margin-top:4px">' + (pick ? 'Find who\'s available' : 'Pick someone') + '</div><div class="grp">' + people.map(function(e){ return '<div class="row tap" data-a="assign" data-id="' + x.id + '" data-p="' + esc(e.p) + '"><span class="av' + (!pick || e.st === "free" ? '' : ' g') + '">' + initials(e.p) + '</span><div class="m"><div class="t">' + esc(e.p) + (e.p === x.person ? ' ✓' : '') + '</div>' + (pick ? '<div class="s">' + (wk(e.p) ? 'Serving ' + wk(e.p) + (wk(e.p) === 1 ? ' time' : ' times') + ' this week' : e.st === "blocked" ? 'Blocked out that day' : lastServedText(e.p, sv)) + '</div>' : '') + '</div>' + (pick ? '<span class="chip ' + lab[e.st][1] + '">' + lab[e.st][0] + '</span>' : '') + '</div>'; }).join("") + '</div>';
   if (on("notes")) out += '<label class="fl" for="spotNote">Add note for volunteer</label><input class="field" id="spotNote" placeholder="Like: Kids room A, bring keys" value="' + esc(x.note || "") + '"><div class="btns"><button class="btn sm soft" style="width:100%" data-a="saveSpotNote" data-id="' + x.id + '">Save note</button></div>';
   out += (x.person ? '<div class="btns two"><button class="btn sec" data-a="clearSlot" data-id="' + x.id + '">Leave open</button><button class="btn soft" data-a="toast" data-t="No phone number saved for ' + esc(x.person) + ' yet.">Message ' + esc(x.person) + '</button></div>' : '');
   return out; };
@@ -1249,7 +1216,6 @@ SHEETS.addTodo = function(){ return '<h4>Add a to-do</h4><p class="s">New volunt
 /* ---------- actions ---------- */
 var baseApprove = A.approve;
 A.approve = function(d){ var r = req(d.id); if (r.kind === "swap" && r.stage < 2) { toast("Waiting for " + r.to + " to accept first"); render.same = true; render(); return; } baseApprove(d); };
-A.assignHand = function(d){ S.sheet = null; A.approve(d); };
 A.acceptSwap = function(d){ var r = req(d.id); r.stage = 2; S.notifs.unshift({ t: "Swap accepted", s: ME + " accepted. Waiting for your leader.", when: "Now" }); toast("Accepted. Now your leader approves."); render.same = true; render(); };
 A.declineSwap = function(d){ var r = req(d.id); r.state = "declined"; toast(r.from + " is told."); render.same = true; render(); };
 A.doneTodo = function(d){ (S.todoDone[d.id] = S.todoDone[d.id] || {})[ME] = dm(TODAY); toast("Thanks. Your leader can see you've done it."); render.same = true; render(); };
@@ -1274,7 +1240,6 @@ app.addEventListener("submit", function(e){ var f = e.target; if (f.dataset.a !=
 function goSvc(id){ S.view = "admin"; A.openSvc({ id: id }); }
 JUMPS.admin = JUMPS.admin.concat([
   ["Picker warnings", function(){ goSvc("s0"); S.sheet = { s: "fill", id: slotAt(S,"s0","Media","Sound").id }; render(); }],
-  ["Hands up on an open spot", function(){ goSvc("s0"); S.sheet = { s: "fill", id: slotAt(S,"s0","Media","Camera/Video").id }; render(); }],
   ["Draft tags and publish", function(){ goSvc("s0"); S.sheet = { s: "publish" }; render(); }],
   ["Templates", function(){ goSvc("s6"); S.sheet = { s: "templates" }; render(); }],
   ["Spot note", function(){ goSvc("s0"); S.sheet = { s: "fill", id: slotAt(S,"s0","Media","ProPresenter").id }; render(); }],
@@ -1475,10 +1440,6 @@ A.whoami = function(){ ME = ""; LS.set("roster.me", null); bindMe(); S.stack = [
 /* real actions in place of the test copy's toasts */
 A.ics = function(d){ var list = d.id ? [slot(d.id)].filter(Boolean) : mine(); if (!list.length) { toast("Nothing coming up to add."); return; } icsFor(list); toast(list.length > 1 ? "Your " + list.length + " serves are ready to add to your calendar." : "Ready to add to your calendar."); };
 A.hub = function(){ window.open("https://hub.hyderabadchristiancenter.com/", "_blank", "noopener"); };
-A.cover = function(d){ var r = req(d.id); if (!r) return; var x = slot(r.slot); if (!x) return;
-  if (S.requests.some(function(q){ return q.kind === "pickup" && q.slot === x.id && q.from === ME && q.state === "pending"; })) { toast("You already offered. Your leader confirms."); return; }
-  S.pendingMine[x.id] = 1; S.requests.unshift({ id: "r" + Date.now(), kind: "pickup", slot: x.id, from: ME, state: "pending" });
-  toast("You offered to cover " + r.from + "'s spot. Your leader confirms."); render.same = true; render(); };
 A.waNudge = function(){ var sv = dashSvc(); if (sv) waText(nudgeText(sv)); };
 A.remindApp = function(){ var sv = dashSvc(); if (!sv) return; S.notifs.unshift({ t: "Reminder: you're serving", s: SVC[sv.svc].name + " · " + dShort(sv.date), when: "Now" }); S.sheet = null; toast("Reminder posted in the app."); render.same = true; render(); };
 A.leaderMsg = function(){ var v = (document.getElementById("ml").value || "").trim(); if (!v) return; var l = leaderOf(teamsOf(ME)[0]), name = ME + " and " + l;
@@ -1521,8 +1482,7 @@ JUMPS = {
   vol: [["Home", function(){ A.tab({ v: "home" }); }],
     ["Serve details", function(){ myFirst(function(m){ A.tab({ v: "home" }); push("detail", { id: m.id }); }); }],
     ["Can't make it", function(){ myFirst(function(m){ A.tab({ v: "home" }); S.sheet = { s: "cant", id: m.id }; render(); }); }],
-    ["Swap or give away", function(){ myFirst(function(m){ A.tab({ v: "home" }); S.sheet = { s: "change", id: m.id }; render(); }); }],
-    ["Open spots", function(){ A.tab({ v: "pool" }); }],
+    ["Swap", function(){ myFirst(function(m){ A.tab({ v: "home" }); S.sheet = { s: "change", id: m.id }; render(); }); }],
     ["My schedule", function(){ A.tab({ v: "sched" }); }],
     ["Availability", function(){ A.tab({ v: "more" }); push("avail"); }],
     ["Notifications", function(){ A.tab({ v: "home" }); push("notifs"); }],
@@ -1607,11 +1567,6 @@ tabbar = function(){
     return '<button data-a="tab" data-v="' + x[0] + '"' + (x[0] === cur && !S.stack.length ? ' aria-current="page"' : '') + '>' + x[2] + (x[3] && on("badges") ? '<span class="dot">' + x[3] + '</span>' : '') + x[1] + '</button>';
   }).join("") + '</nav>';
 };
-var baseTab7 = A.tab;
-A.tab = function(d){
-  if (S.view === "vol" && d.v === "pool") { baseTab7({ v: "home" }); if (on("openspots")) push("vol:pool"); return; }
-  baseTab7(d);
-};
 
 /* ---------- Home ---------- */
 function tasksLeftFor(x){ var sv = svc(x.sid), n = on("onboarding") ? todosLeft() : 0;
@@ -1628,9 +1583,6 @@ function upRows(list, n){ var g = bySvc(list); if (n) g = g.slice(0, n); return 
 function upRow(x){ var sv = svc(x.sid);
   return '<div class="urow" data-a="detail" data-id="' + x.id + '">' + dateCol(sv.date) + '<div class="um"><div class="ut">' + esc(rangeTxt(sv.svc)) + evTag(sv.date) + '</div><div class="us">' + ORG + '</div><div class="us">' + dot(x.role) + esc(x.role) + ' | ' + esc(x.team) + '</div></div>'
     + '<span class="chev">›</span></div>'; }
-function openRow(x){ var sv = svc(x.sid);
-  return '<div class="urow" data-a="push" data-s="vol:pool">' + dateCol(sv.date) + '<div class="um"><div class="ut">' + esc(rangeTxt(sv.svc)) + '</div><div class="us">' + dot(x.role) + esc(x.role) + ' | ' + esc(x.team) + '</div></div>'
-    + (S.pendingMine[x.id] ? '<span class="chip c-acc">Hand raised</span>' : '') + '<span class="chev">›</span></div>'; }
 SCREENS["vol:home"] = function(){
   wxLoad();
   var m = mine(), today = m.filter(function(x){ return svc(x.sid).date === TODAY; }), later = m.filter(function(x){ return svc(x.sid).date !== TODAY; });
@@ -1651,15 +1603,7 @@ SCREENS["vol:home"] = function(){
   }
   body += '<div class="lbl">Your upcoming serves<a data-a="tab" data-v="sched">View all</a></div>'
     + (later.length ? '<div class="list7">' + upRows(later, 3) + '</div>' : '<div class="empty">Nothing else coming up.</div>');
-  if (on("openspots")) { var open = openFor(ME);
-    body += '<div class="lbl">Open spots up for grabs<a data-a="push" data-s="vol:pool">View all</a></div>'
-      + (open.length ? '<div class="list7">' + open.slice(0,3).map(openRow).join("") + '</div>' : '<div class="empty">No open spots on your teams.</div>'); }
   return { head: '', body: body };
-};
-var basePool7 = SCREENS["vol:pool"];
-SCREENS["vol:pool"] = function(o){
-  if (!on("openspots")) return { head: header("Open spots"), body: '<div class="empty">Open spots are turned off.</div>' };
-  return basePool7(o);
 };
 var baseSched7 = SCREENS["vol:sched"];
 SCREENS["vol:sched"] = function(){
@@ -2332,7 +2276,7 @@ app.addEventListener("change", function(e){ var t = e.target; if (t && t.id === 
 /* phone and email switches */
 var baseNotifSet10 = SCREENS.notifSettings;
 SCREENS.notifSettings = function(){ if (!on("notifchan") || S.view === "admin") return baseNotifSet10();
-  var kinds = [["sched","Schedule","When you're put on the roster or it changes"],["pool","Open spots","When a spot opens on your team"],["ann","Announcements","From your leaders"],["msgs","Messages","Chats you're in"]];
+  var kinds = [["sched","Schedule","When you're put on the roster or it changes"],["ann","Announcements","From your leaders"],["msgs","Messages","Chats you're in"]];
   var st = S.settings, val = function(k, ch){ var v = st[k + "_" + ch]; return v === undefined ? (ch === "ph" ? !!st[k] : false) : !!v; };
   var body = '<div class="grp"><div class="row nch"><div></div><div class="h">Phone</div><div class="h">Email</div></div>'
     + kinds.map(function(k){ return '<div class="row nch"><div class="m"><div class="t">' + k[1] + '</div><div class="s">' + k[2] + '</div></div>'
@@ -2988,7 +2932,7 @@ function applyRoute(withSheet){
   var v = m[1], tab = dec(m[2]); if (!SCREENS[v + ":" + tab]) return false;
   S.view = v; S.tab[v] = tab; var st = [];
   (m[3] || "").split("/").forEach(function(seg){ if (!seg) return; var k = seg.indexOf(":"), name = dec(k < 0 ? seg : seg.slice(0, k));
-    if (!SCREENS[name] || NOROUTE[name] || (name.indexOf(":") >= 0 && !(v === "vol" && name === "vol:pool"))) return; var e = { s: name }; if (k >= 0) e.id = dec(seg.slice(k + 1)); st.push(e); });
+    if (!SCREENS[name] || NOROUTE[name] || name.indexOf(":") >= 0) return; var e = { s: name }; if (k >= 0) e.id = dec(seg.slice(k + 1)); st.push(e); });
   /* a sheet is never reopened from the address: its step leaves the trail when it closes (Nov 18) */
   S.stack = st; S.sheet = null;
   if (tab === "sched") { var day = qget("day"), svc = qget("svc"), show = qget("show"); day = /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : "";
@@ -3628,16 +3572,6 @@ A.publish = function(d, el){ var sv = svc(S.adminSid), sc = scoped(), first = sv
   who.forEach(function(x){ tell(x.person, "You're on the roster", x.role + " · " + dShort(sv.date) + " " + ((SVC[sv.svc] && SVC[sv.svc].name) || sv.svc)); });
   return out; };
 
-/* Open spots does not offer a spot at a service you already serve (approving it gave people two spots at once), and
-   the leader's page for such a raised hand says so. "Hand raised" follows the request: once a leader has answered,
-   it clears (a declined hand stayed raised for good). */
-var baseOpenFor26 = openFor;
-openFor = function(p){ return baseOpenFor26(p).filter(function(x){ return !servingAt(x.sid, p) || (p === ME && S.pendingMine && S.pendingMine[x.id]); }); };
-function syncHands(){ if (!loaded || !ME || !S.pendingMine) return; var live = {};
-  S.requests.forEach(function(r){ if (r.kind === "pickup" && r.from === ME && r.state === "pending") live[r.slot] = 1; });
-  Object.keys(S.pendingMine).forEach(function(k){ if (!live[k]) delete S.pendingMine[k]; }); }
-var baseRender27 = render;
-render = function(){ syncHands(); return baseRender27(); };
 /* a swap asked of you shows in your Requests whichever team the serve is on, until you answer it (a team leader
    asked to swap on another team's serve never saw the request, so it could not be accepted) */
 var baseVisReq26 = visibleReq;
@@ -3712,8 +3646,8 @@ pendingReqs = function(){ return basePending28().filter(function(r){ return !(r.
 /* ---------- Fill a spot: changes wait for ✓ (Nov 25) ----------
    User: "Add a check mark in top right to confirm selection before slide menu disappears", then "dont close the
    slider when i hit flag or save or anything else until I hit the checkmark - make the check mark clickable if I added
-   a flag or a note or any other data". In the fill sheet, picking a name, Flag, Remove flag, Save note, Leave open and
-   Post to Open spots only change the sheet. The ✓ at the top right turns blue once something changed; tapping it
+   a flag or a note or any other data". In the fill sheet, picking a name, Flag, Remove flag, Save note, and Leave open
+   only change the sheet. The ✓ at the top right turns blue once something changed; tapping it
    saves it all and closes the sheet. Closing the sheet any other way saves nothing. */
 var FILL_PICK = null; /* the sheet's unsaved changes: { id, p, clear, post, flag (text, or null to remove), note } */
 (function(){ var st = document.createElement("style"); st.textContent =
@@ -3724,13 +3658,13 @@ var FILL_PICK = null; /* the sheet's unsaved changes: { id, p, clear, post, flag
   document.head.appendChild(st); })();
 function fillDraft(id){ if (!FILL_PICK || FILL_PICK.id !== id) FILL_PICK = { id: id }; return FILL_PICK; }
 function fillChanged(dr, x){ if (!dr || !x) return false; var fl = objOf("flags")[dr.id] || "";
-  return (dr.p != null && dr.p !== x.person) || (dr.clear && !!x.person) || !!dr.post
+  return (dr.p != null && dr.p !== x.person) || (dr.clear && !!x.person)
     || (dr.flag !== undefined && (dr.flag || "") !== fl) || (dr.note !== undefined && dr.note !== (x.note || "")); }
 /* the sheet is drawn as it will be once saved */
 var baseFill28 = SHEETS.fill;
 SHEETS.fill = function(o){ var x = slot(o.id); if (!x) return baseFill28(o); var dr = fillDraft(o.id), fl = objOf("flags"), keep = { person: x.person, status: x.status, note: x.note, has: o.id in fl, flag: fl[o.id] }, h;
   try {
-    if (dr.clear || dr.post) { x.person = null; x.status = "open"; } else if (dr.p != null) { x.person = dr.p; x.status = "confirmed"; }
+    if (dr.clear) { x.person = null; x.status = "open"; } else if (dr.p != null) { x.person = dr.p; x.status = "confirmed"; }
     if (dr.note !== undefined) x.note = dr.note;
     if (dr.flag !== undefined) { if (dr.flag) fl[o.id] = dr.flag; else delete fl[o.id]; }
     h = baseFill28(o);
@@ -3739,7 +3673,7 @@ SHEETS.fill = function(o){ var x = slot(o.id); if (!x) return baseFill28(o); var
   var on = fillChanged(dr, x);
   h = h.slice(0, i) + '<div class="fillhd">' + h.slice(i, j + 5) + '<button class="fillok' + (on ? ' on' : '') + '" data-a="fillOk" data-id="' + esc(o.id) + '" aria-label="Save">✓</button></div>'
     + '<p class="fillunsaved"' + (on ? '' : ' hidden') + '>Not saved yet. Tap ✓ to save.</p>' + h.slice(j + 5);
-  if (dr.p != null && !dr.clear && !dr.post) h = h.split('data-a="assign" data-id="' + o.id + '" data-p="' + esc(dr.p) + '"').join('data-a="assign" data-id="' + o.id + '" data-p="' + esc(dr.p) + '" aria-selected="true"').replace(/<div class="row tap"( data-a="assign"[^>]*aria-selected="true")/g, '<div class="row tap picked"$1');
+  if (dr.p != null && !dr.clear) h = h.split('data-a="assign" data-id="' + o.id + '" data-p="' + esc(dr.p) + '"').join('data-a="assign" data-id="' + o.id + '" data-p="' + esc(dr.p) + '" aria-selected="true"').replace(/<div class="row tap"( data-a="assign"[^>]*aria-selected="true")/g, '<div class="row tap picked"$1');
   return h; };
 function inFill(el){ return !!(el && el.closest && el.closest(".sheet") && S.sheet && S.sheet.s === "fill"); }
 function fillShow(){ var x = FILL_PICK && slot(FILL_PICK.id), on = fillChanged(FILL_PICK, x), ok = app.querySelector(".sheet .fillok"), u = app.querySelector(".sheet .fillunsaved");
@@ -3748,15 +3682,14 @@ function fillShow(){ var x = FILL_PICK && slot(FILL_PICK.id), on = fillChanged(F
 var baseAssign28 = A.assign;
 A.assign = function(d, el){ if (!inFill(el)) return baseAssign28(d, el);
   /* picking keeps the list and the search box as they are */
-  var dr = fillDraft(d.id); dr.p = d.p; dr.clear = dr.post = false;
+  var dr = fillDraft(d.id); dr.p = d.p; dr.clear = false;
   app.querySelectorAll(".sheet .row.picked").forEach(function(r){ r.classList.remove("picked"); r.removeAttribute("aria-selected"); });
   el.classList.add("picked"); el.setAttribute("aria-selected", "true"); fillShow(); };
 var FILL_ACTS = {
   flagSpot: function(d){ var v = ((document.getElementById("flagWhy") || {}).value || "").trim(); if (!v) { toast("Write a short reason for the flag."); return; } fillDraft(d.id).flag = v.slice(0, 60); },
   unflag: function(d){ fillDraft(d.id).flag = null; },
   saveSpotNote: function(d){ fillDraft(d.id).note = ((document.getElementById("spotNote") || {}).value || "").trim(); },
-  clearSlot: function(d){ var dr = fillDraft(d.id); dr.clear = true; dr.post = false; dr.p = null; },
-  postOpen: function(d){ var dr = fillDraft(d.id); dr.post = true; dr.clear = false; dr.p = null; } };
+  clearSlot: function(d){ var dr = fillDraft(d.id); dr.clear = true; dr.p = null; } };
 Object.keys(FILL_ACTS).forEach(function(k){ var base = A[k]; A[k] = function(d, el){ if (!inFill(el)) return base(d, el); var before = JSON.stringify(FILL_PICK);
   FILL_ACTS[k](d, el); if (JSON.stringify(FILL_PICK) === before) return; render.same = true; render(); }; });
 /* a pick is forgotten once the sheet closes, whichever way */
@@ -3767,8 +3700,6 @@ A.fillOk = function(d){ var x = slot(d.id), dr = FILL_PICK && FILL_PICK.id === d
   if (!fillChanged(dr, x)) { toast("Nothing to save yet. Tap outside the sheet to close it."); return; }
   var said = [], fl = objOf("flags");
   if (dr.clear && x.person) { x.person = null; x.status = "open"; x.dirty = true; said.push("Spot left open."); }
-  else if (dr.post && (x.person || x.status !== "open")) { x.person = null; x.status = "open"; said.push("Posted. Volunteers on " + x.team + " can say I can serve."); }
-  else if (dr.post) said.push("Posted. Volunteers on " + x.team + " can say I can serve.");
   else if (dr.p != null && dr.p !== x.person) { x.person = dr.p; x.status = "confirmed"; x.dirty = true; said.push(dr.p + " added. Publish to tell them."); }
   if (dr.flag !== undefined && (dr.flag || "") !== (fl[d.id] || "")) { if (dr.flag) { fl[d.id] = dr.flag; said.push("Spot flagged."); } else { delete fl[d.id]; said.push("Flag removed."); } }
   if (dr.note !== undefined && dr.note !== (x.note || "")) { x.note = dr.note; said.push(dr.note ? "Note saved." : "Note removed."); }
@@ -5713,7 +5644,7 @@ A.autofill = function(d, el){ if (d && d.t === "copy") return baseAutofillSk(d, 
    matters to the bigger purpose, and any files." cfg.cards keeps them: { team: { position: { tasks, time, why,
    files: [{ label, url }] } } }. Admins and that team's leaders write one from a spot's Fill sheet (phone and laptop)
    or from Teams & Roles; the server puts anyone else's change back and keeps only text and http(s) links
-   (src/cards.js tidies the same way). The volunteer sees it on Serve details and from Open spots. An empty card shows
+   (src/cards.js tidies the same way). The volunteer sees it on Serve details. An empty card shows
    nothing. Text is escaped; a link opens in a new tab. */
 /* ---------- job card rule ---------- */
 var JC_LIM = { tasks: 2000, time: 200, why: 1000, label: 100, url: 500, files: 10 };
@@ -5758,14 +5689,6 @@ SCREENS.detail = function(o){ var r = baseDetailJc(o), x = o && slot(o.id); if (
   var box = jcCardHtml(x.team, x.role, x.person === ME ? "Your job card · " + x.role : null) + (S.view === "admin" && jcCan(x.team) ? '<p class="small jcbar">' + jcEditBtn(x.team, x.role) + '</p>' : '');
   if (!box) return r; var i = r.body.indexOf('<div class="lbl">Serving with</div>');
   r.body = i >= 0 ? r.body.slice(0, i) + box + r.body.slice(i) : r.body + box; return r; };
-/* Open spots: "Job card" beside a position that has one */
-var basePoolJc = SCREENS["vol:pool"];
-SCREENS["vol:pool"] = function(o){ var r = basePoolJc(o); if (!r || !r.body || typeof openFor !== "function") return r;
-  var open = openFor(ME), n = 0; /* the rows are drawn in openFor's order */
-  r.body = r.body.replace(/(<div class="row"><div class="m"><div class="t">[\s\S]*?<\/div><div class="s">[\s\S]*?<\/div>)(<\/div>)/g, function(m, a, b){ var x = open[n++];
-    if (!x || !jcGet(x.team, x.role)) return m;
-    return a + '<div style="margin-top:2px"><button class="jcl" data-a="jobView" data-k="' + esc(x.team) + '" data-v="' + esc(x.role) + '">Job card</button></div>' + b; });
-  return r; };
 A.jobView = function(d){ if (!d || !d.k || !d.v) return; S.sheet = { s: "jobView", k: d.k, v: d.v }; render.same = true; render(); };
 SHEETS.jobView = function(o){ var h = jcCardHtml(o.k, o.v, o.v + " · " + o.k); if (!h) return '';
   return h.replace('<div class="card jcard">', '<div class="jcard" style="margin-top:0">') + '<div class="btns"><button class="btn sec" data-a="closeSheet">Close</button></div>'; };

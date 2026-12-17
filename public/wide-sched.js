@@ -148,8 +148,8 @@ function wsMonthList(){ var ym = WS.month, list = S.services.filter(function(sv)
       + '<div class="m"><div class="t">' + esc(wsName(sv.svc)) + '</div><div class="s">' + wsBadge(sv, dirty) + ' ' + (sl.length ? (open ? open + ' open' : 'All filled') + (cant ? ' · ' + cant + ' can\'t' : '') : '') + '</div></div></div>'; }).join("") + '</div>'; }
 
 /* ---------------- middle: the service ---------------- */
-function wsSpotRow(x, sv){ var can = gridCan(x.team), h = on("bids") && !x.person ? hands(x).length : 0, fl = on("flags") ? (S.flags || {})[x.id] : "", why = wsWhy(x, sv);
-  var right = h ? '<span class="chip c-acc">' + h + ' hand' + (h > 1 ? 's' : '') + ' up</span>' : wsChip(x);
+function wsSpotRow(x, sv){ var can = gridCan(x.team), fl = on("flags") ? (S.flags || {})[x.id] : "", why = wsWhy(x, sv);
+  var right = wsChip(x);
   var tip = [x.role + " · " + x.team].concat(why); if (fl) tip.push("Flag: " + fl); if (x.note) tip.push("Note: " + x.note); if (x.dirty) tip.push("Draft: not published yet");
   return '<div class="row' + (can ? ' tap' : '') + ' wss' + (x.id === WS.spot ? ' won' : '') + '"' + (can ? ' data-a="wsSpot" data-id="' + esc(x.id) + '" tabindex="0" data-wnav' + wsWfoc("spot:" + x.id) : '') + (x.id === WS.spot ? ' aria-current="true"' : '') + ' title="' + esc(tip.join("\n")) + '">'
     + '<span class="av' + (wsFilled(x) ? '' : ' g') + '">' + (x.person ? initials(x.person) : '+') + '</span>'
@@ -218,8 +218,6 @@ function wsPicker(x, sv){ return wsFull(function(){
     + (typeof jcCan === "function" && jcCan(x.team) ? WIDE.btn(jcGet(x.team, x.role) ? "Job card" : "Add job card", { a: "jobEdit", k: x.team, v: x.role }, { title: "What " + x.role + " volunteers do (HYD-178)" }) : '')
     + (x.person ? WIDE.btn("Leave open", { a: "clearSlot", id: x.id }) : (typeof spotRemovable === "function" && spotRemovable(x) ? '<button class="gbtn" data-a="rmSpot" data-id="' + esc(x.id) + '" style="color:var(--late)">Remove this spot</button>' : ''))
     + WIDE.btn("Close", { a: "wsSpot", id: x.id }, { title: "Close the picker (Esc)" }) + '</div></div>';
-  var hs = on("bids") && !x.person ? hands(x) : [];
-  if (hs.length) h += '<div class="lbl">Raised their hand</div><div class="grp">' + hs.map(function(r){ return '<div class="row"><span class="av">' + initials(r.from) + '</span><div class="m"><div class="t">' + esc(r.from) + '</div><div class="s">Asked to serve this spot</div></div><button class="btn sm" data-a="assignHand" data-id="' + esc(r.id) + '">Pick</button></div>'; }).join("") + '</div>';
   h += WIDE.search("wsq", "Find a person");
   /* position skills (HYD-180): with no search, teammates not marked for this position wait behind "Show more" */
   var skAll = !!q || WS.skAll === x.id, skOff = typeof canDoRole === "function" ? pool.filter(function(p){ return p !== x.person && !canDoRole(x.team, p, x.role); }) : [];

@@ -29,12 +29,16 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 
 - **Schedule**: services by date; team leaders fill spots; admins publish. An admin can cancel a published
   service and bring it back.
+- **Open spots removed** (Dec 17): the volunteer screen "Open spots" (I can serve / raise your hand), its Home section,
+  Give it away, the leaders' "hands up" counts and "Raised their hand" lists are gone, phone and laptop. Stored data is
+  untouched: old `pickup` and `giveaway` requests still show in Requests, and the server still accepts them. Leaders'
+  own lists of empty spots (laptop Dashboard "Open spots, next 4 weeks") are not that feature and stay.
 - **Requests**: volunteers ask for cover or a swap. A swap goes to the teammate first, then the leader
   approves. The volunteer can stop a swap before the teammate answers.
 - **Team Blockouts**: people mark dates they are away. Reminders skip them.
 - **Job cards** (HYD-178, `src/cards.js`): each position can have a card (key tasks, rehearsal time, why it matters,
   links). Admins and the team's leaders edit it from a spot's Fill sheet or Teams & Roles; volunteers see it on Serve
-  details and Open spots. Kept in `cfg.cards`.
+  details. Kept in `cfg.cards`.
 - **Areas of interest** (HYD-182): the first time a signed-in person with nothing saved opens Roster, they are asked
   which teams they'd like to serve on (plus an optional note), once; "Skip for now" is remembered. They change it from
   Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team yet" (Team & Workers
