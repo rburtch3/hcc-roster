@@ -5964,6 +5964,20 @@ SCREENS["admin:more"] = function(o){ var r = baseAdminMoreRpt(o); if (!r || !r.b
   var line = row("Reports", "Serves per person, no-shows, burnout", "push", "reports"), m = r.body.match(/<div class="row tap"[^>]*data-s="notes"[^>]*>[\s\S]*?<span class="chev">›<\/span><\/div>/);
   r.body = m ? r.body.replace(m[0], m[0] + line) : r.body + '<div class="lbl">Planning</div><div class="grp">' + line + '</div>'; return r; };
 
+/* ---------- Job card where you see you're serving (Dec 17) ----------
+   Owner: "Make it visible right where a volunteer sees they're assigned". Each of your own serves on Home (today's card
+   and Your upcoming serves) and in Schedule > My serves (phone and laptop) has a "Job card" link beside the position,
+   only when that position has a card. It opens the same card sheet as Serve details (jobView). No card, nothing shown. */
+function jcLink(x){ return x && x.person === ME && jcGet(x.team, x.role) ? ' <button class="jcl jcrow" data-a="jobView" data-k="' + esc(x.team) + '" data-v="' + esc(x.role) + '" aria-label="Job card for ' + esc(x.role) + '">Job card</button>' : ''; }
+(function(){ var st = document.createElement("style"); st.textContent = '.jcrow{font-size:13px;line-height:18px;margin-left:6px;vertical-align:baseline}'; document.head.appendChild(st); })();
+if (typeof upRows === "function" && typeof shiftCard === "function") { /* (wa.test runs this part of the page alone) */
+upRows = function(list, n){ var g = bySvc(list); if (n) g = g.slice(0, n); return g.map(function(xs){ var x = xs[0], sv = svc(x.sid);
+  return '<div class="urow" data-a="detail" data-id="' + x.id + '">' + dateCol(sv.date) + '<div class="um"><div class="usn">' + esc(SVC[sv.svc] ? SVC[sv.svc].name : sv.svc) + '</div><div class="ut">' + esc(rangeTxt(sv.svc)) + evTag(sv.date) + '</div><div class="us">' + ORG + '</div>'
+    + xs.map(function(y){ return '<div class="us">' + dot(y.role) + esc(y.role) + ' | ' + esc(y.team) + jcLink(y) + '</div>'; }).join("") + '</div><span class="chev">›</span></div>'; }).join(""); };
+var baseShiftCardJc = shiftCard;
+shiftCard = function(x){ var h = baseShiftCardJc(x), l = jcLink(x); if (!l) return h; var i = h.indexOf('</span></div>', h.indexOf('<div class="sline">')); return i < 0 ? h : h.slice(0, i + 7) + l + h.slice(i + 7); };
+}
+
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }
   render(); }, function(){ loadErr = "Couldn't load the roster. Check your connection and refresh."; render(); });

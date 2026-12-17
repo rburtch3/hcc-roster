@@ -40,7 +40,8 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 - **Team Blockouts**: people mark dates they are away. Reminders skip them.
 - **Job cards** (HYD-178, `src/cards.js`): each position can have a card (key tasks, rehearsal time, why it matters,
   links). Admins and the team's leaders edit it from a spot's Fill sheet or Teams & Roles; volunteers see it on Serve
-  details. Kept in `cfg.cards`.
+  details, and from a "Job card" link beside each of their own serves on Home and in Schedule > My serves (Dec 17;
+  only when the position has a card). Kept in `cfg.cards`.
 - **Areas of interest** (HYD-182): the first time a signed-in person with nothing saved opens Roster, they are asked
   which teams they'd like to serve on (plus an optional note), once; "Skip for now" is remembered. They change it from
   Your profile. Admins and team leaders see it on the person's page, and "Interested, not on team yet" (Team & Workers
