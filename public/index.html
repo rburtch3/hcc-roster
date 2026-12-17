@@ -2219,12 +2219,28 @@ A.addPerson = function(d, el){ var nm = ((document.getElementById("apName") || {
 var baseFill10 = SHEETS.fill;
 SHEETS.fill = function(o){ var keep = S.regularBy; if (false && on("usual")) S.regularBy = tempOverlay(keep, o);
   var h; try { h = baseFill10(o); } finally { S.regularBy = keep; }
-  if (!on("flags") || S.view !== "admin") return h; var f = objOf("flags")[o.id];
-  var box = '<div class="lbl sm">Flag</div>' + (f ? '<div class="cline"><span class="flag">⚑ ' + esc(f) + '</span></div><div class="btns"><button class="btn sm sec" style="width:100%" data-a="unflag" data-id="' + o.id + '">Remove flag</button></div>'
-    : '<div class="two" style="display:grid;grid-template-columns:1fr auto;gap:8px"><input class="field" id="flagWhy" placeholder="Like: New, needs help" maxlength="60"><button class="btn sm soft" data-a="flagSpot" data-id="' + o.id + '">Flag</button></div>');
-  return h.replace(/(<p class="s">[\s\S]*?<\/p>)/, '$1' + box); };
-A.flagSpot = function(d){ var v = ((document.getElementById("flagWhy") || {}).value || "").trim(); if (!v) { toast("Write a short reason for the flag."); render.same = true; render(); return; } objOf("flags")[d.id] = v.slice(0, 60); S.sheet = null; toast("Spot flagged."); render.same = true; render(); };
-A.unflag = function(d){ delete objOf("flags")[d.id]; toast("Flag removed."); render.same = true; render(); };
+  if (!on("flags") || S.view !== "admin") return h; var f = objOf("flags")[o.id], x = slot(o.id), who = x && x.person && x.status !== "declined" ? x.person : "";
+  /* Dec 17 (owner: the Flag box above the list wasn't clear about who it was for): the flag sits with the person on the
+     spot, on its own line under "now <name>". "⚑ Flag <name>" opens the box in place; a flag shows with Clear. An empty
+     spot has no Flag (a flag left on one still shows, so it can be cleared). */
+  var box = f ? '<div class="flagrow"><span class="flag">⚑ ' + esc(f) + '</span>' + (who ? '<span class="flagwho">on ' + esc(who) + '</span>' : '')
+      + '<button class="flaglink" data-a="unflag" data-id="' + esc(o.id) + '" aria-label="Clear the flag' + (who ? ' on ' + esc(who) : '') + '">Clear</button></div>'
+    : !who ? ''
+    : FLAG_OPEN === o.id ? '<div class="flagrow open"><label class="fl" for="flagWhy" style="margin:0 0 4px">Flag ' + esc(who) + '</label><div style="display:grid;grid-template-columns:1fr auto auto;gap:8px">'
+      + '<input class="field" id="flagWhy" placeholder="Like: New, needs help" maxlength="60" autocomplete="off"><button class="btn sm soft" data-a="flagSpot" data-id="' + esc(o.id) + '">Flag</button>'
+      + '<button class="btn sm sec" data-a="flagShut" data-id="' + esc(o.id) + '">Cancel</button></div></div>'
+    : '<div class="flagrow"><button class="flaglink" data-a="flagOpen" data-id="' + esc(o.id) + '">⚑ Flag ' + esc(who) + '</button></div>';
+  return box ? h.replace(/(<p class="s">[\s\S]*?<\/p>)/, '$1' + box) : h; };
+var FLAG_OPEN = null; /* the fill sheet whose Flag box is open */
+(function(){ var st = document.createElement("style"); st.textContent =
+  '.flagrow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:-2px 0 10px}.flagrow.open{display:block}'
+  + '.flagwho{font:13px/18px var(--font);color:var(--muted)}'
+  + '.flaglink{border:0;background:none;padding:4px 0;color:var(--accent);font:500 14px/20px var(--font);cursor:pointer}';
+  document.head.appendChild(st); })();
+A.flagOpen = function(d){ FLAG_OPEN = d.id; render.same = true; render(); setTimeout(function(){ var i = document.getElementById("flagWhy"); if (i) i.focus(); }, 0); };
+A.flagShut = function(){ FLAG_OPEN = null; render.same = true; render(); };
+A.flagSpot = function(d){ var v = ((document.getElementById("flagWhy") || {}).value || "").trim(); if (!v) { toast("Write a short reason for the flag."); render.same = true; render(); return; } objOf("flags")[d.id] = v.slice(0, 60); FLAG_OPEN = null; S.sheet = null; toast("Spot flagged."); render.same = true; render(); };
+A.unflag = function(d){ delete objOf("flags")[d.id]; FLAG_OPEN = null; toast("Flag removed."); render.same = true; render(); };
 var baseSched10 = SCREENS["admin:sched"];
 SCREENS["admin:sched"] = function(){ var r = baseSched10(); if (!on("flags") || !r) return r; var f = objOf("flags");
   Object.keys(f).forEach(function(id){ var i = r.body.indexOf('data-s="fill" data-id="' + id + '"'); if (i < 0) return; var j = r.body.indexOf('<div class="s">', i); if (j < 0) return; j += 15;
@@ -3686,15 +3702,15 @@ A.assign = function(d, el){ if (!inFill(el)) return baseAssign28(d, el);
   app.querySelectorAll(".sheet .row.picked").forEach(function(r){ r.classList.remove("picked"); r.removeAttribute("aria-selected"); });
   el.classList.add("picked"); el.setAttribute("aria-selected", "true"); fillShow(); };
 var FILL_ACTS = {
-  flagSpot: function(d){ var v = ((document.getElementById("flagWhy") || {}).value || "").trim(); if (!v) { toast("Write a short reason for the flag."); return; } fillDraft(d.id).flag = v.slice(0, 60); },
-  unflag: function(d){ fillDraft(d.id).flag = null; },
+  flagSpot: function(d){ var v = ((document.getElementById("flagWhy") || {}).value || "").trim(); if (!v) { toast("Write a short reason for the flag."); return; } fillDraft(d.id).flag = v.slice(0, 60); FLAG_OPEN = null; },
+  unflag: function(d){ fillDraft(d.id).flag = null; FLAG_OPEN = null; },
   saveSpotNote: function(d){ fillDraft(d.id).note = ((document.getElementById("spotNote") || {}).value || "").trim(); },
   clearSlot: function(d){ var dr = fillDraft(d.id); dr.clear = true; dr.p = null; } };
 Object.keys(FILL_ACTS).forEach(function(k){ var base = A[k]; A[k] = function(d, el){ if (!inFill(el)) return base(d, el); var before = JSON.stringify(FILL_PICK);
   FILL_ACTS[k](d, el); if (JSON.stringify(FILL_PICK) === before) return; render.same = true; render(); }; });
 /* a pick is forgotten once the sheet closes, whichever way */
 var baseRender28 = render;
-render = function(){ if (!S.sheet || S.sheet.s !== "fill") FILL_PICK = null; return baseRender28(); };
+render = function(){ if (!S.sheet || S.sheet.s !== "fill") { FILL_PICK = null; FLAG_OPEN = null; } return baseRender28(); };
 A.fillOk = function(d){ var x = slot(d.id), dr = FILL_PICK && FILL_PICK.id === d.id ? FILL_PICK : null;
   if (!x) { FILL_PICK = null; S.sheet = null; render(); return; }
   if (!fillChanged(dr, x)) { toast("Nothing to save yet. Tap outside the sheet to close it."); return; }

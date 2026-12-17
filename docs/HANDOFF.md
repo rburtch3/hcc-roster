@@ -27,7 +27,9 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 
 ## What Roster does
 
-- **Schedule**: services by date; team leaders fill spots; admins publish. An admin can cancel a published
+- **Schedule**: services by date; team leaders fill spots; admins publish. A spot's Fill sheet (phone, and the
+  laptop's "Spot details") has "⚑ Flag <name>" under "now <name>" (Dec 17): it opens a short reason box for the person on
+  the spot; a flag shows there with Clear. An empty spot has no Flag. Flags are kept in `flags` by spot. An admin can cancel a published
   service and bring it back.
 - **Open spots removed** (Dec 17): the volunteer screen "Open spots" (I can serve / raise your hand), its Home section,
   Give it away, the leaders' "hands up" counts and "Raised their hand" lists are gone, phone and laptop. Stored data is
