@@ -223,7 +223,8 @@ function wpTeamDet(t, psel){ var pool = (POOL[t] || []).slice().sort(function(x,
     + '<button class="btn sm" data-a="wpAddToTeam" data-id="' + esc(t) + '">Add</button></div></div>'
     + '<p class="small" style="margin:8px 4px 0">Taking someone off a team keeps the serves they already have.</p>';
   ppl = (typeof intBlock === "function" ? intBlock([t], { wide: 1 }) : '') + ppl; /* areas of interest (HYD-182), above the people */
-  var pos = WIDE.phone("teamRoles", { s: "teamRoles", id: t }).body;
+  if (typeof ldBlock === "function") ppl = ldBlock(t) + ppl; /* its leader first */
+  var pos = WIDE.phone("teamRoles", { s: "teamRoles", id: t, noLead: 1 }).body;
   return '<div class="wp-cq"><div class="wp-thd">' + wpTic(t, "tic") + '<div><b>' + esc(t) + '</b><span>' + (LEADERS[t] ? 'Led by ' + esc(LEADERS[t]) + ' · ' : '') + pool.length + ' people · ' + wpOpenSpots(t) + ' open spots coming up</span></div></div>'
     + '<div class="wp-team"><div>' + ppl + '</div><div class="wp-pos"><div class="lbl">Positions</div>' + pos.replace(/^\s*<div class="lbl">/, '<div class="lbl sm">').replace(/<div class="lbl">/g, '<div class="lbl sm">') + '</div></div></div>'; }
 /* the same change as ticking or unticking the team in Edit teams and saving (setTeams, as A.saveTeams) */
@@ -238,7 +239,7 @@ A.wpRmFromTeam = function(d){ if (!isAdmin()) { toast("Ask an admin to change te
 function wpTeamTools(){ return WIDE.btn("Add a team", { a: "sheet", s: "addTeam" }, { primary: true }); }
 function wpDrawTeams(){ var ts = wpTeams();
   return WIDE.page({ title: "Teams & Roles", sub: ts.length + " teams", tools: wpTeamTools(), bar: wpNav("svcRoles") + '<span class="wsp"></span><span class="small">Service times are under More, Service times.</span>',
-    body: wpTeamTable() + '<p class="small" style="margin:10px 4px 0">Open a team to add or remove its people and positions. Adding a position puts an open spot on every upcoming service of that kind.</p>' }); }
+    body: wpTeamTable() + '<p class="small" style="margin:10px 4px 0">Open a team to change its leader, people and positions. Adding a position puts an open spot on every upcoming service of that kind.</p>' }); }
 function wpDrawTeam(t, psel){
   var body = psel != null ? WIDE.panes([{ html: wpTeamDet(t, psel), key: "team:" + t, master: true }, { html: wpPersonPane(psel), w: "min(460px,40vw)", key: "person:" + psel }])
     : WIDE.panes([{ html: wpTeamList(t), w: "300px", key: "wpTeamList", master: true }, { html: wpTeamDet(t, null), key: "team:" + t }]);

@@ -1918,9 +1918,9 @@ SCREENS["admin:more"] = function(){
 };
 function rolesCfg(){ if (!S.cfg) S.cfg = {}; if (!S.cfg.roles) S.cfg.roles = ROLES; if (!S.cfg.pool) S.cfg.pool = POOL; }
 SCREENS.svcRoles = function(){
-  var body = '<p class="small" style="margin:12px 0 4px">Tap a team to add or remove positions. Service times are under More &gt; Services &gt; Service times.</p><div class="list7">'
+  var body = '<p class="small" style="margin:12px 0 4px">Tap a team to change its leader or its positions. Service times are under More &gt; Services &gt; Service times.</p><div class="list7">'
     + Object.keys(ROLES).map(function(t, i){ var per = Object.keys(SVC).filter(function(k){ return (ROLES[t][k] || []).length; }).map(function(k){ return k + " " + ROLES[t][k].length; });
-      return '<div class="tpick" data-a="push" data-s="teamRoles" data-id="' + esc(t) + '"><span class="tic" style="background:' + TCOL[i % TCOL.length] + '">' + esc(t.charAt(0)) + '</span><span class="m"><span class="t" style="display:block">' + esc(t) + '</span><span class="s" style="display:block">' + esc(per.join(" · ") || "No positions yet") + ' · ' + (POOL[t] || []).length + ' people</span></span><span class="chev">›</span></div>'; }).join("") + '</div>';
+      return '<div class="tpick" data-a="push" data-s="teamRoles" data-id="' + esc(t) + '"><span class="tic" style="background:' + TCOL[i % TCOL.length] + '">' + esc(t.charAt(0)) + '</span><span class="m"><span class="t" style="display:block">' + esc(t) + '</span><span class="s" style="display:block">' + esc(per.join(" · ") || "No positions yet") + ' · ' + (POOL[t] || []).length + ' people' + (LEADERS[t] ? ' · Led by ' + esc(LEADERS[t]) : ' · No leader') + '</span></span><span class="chev">›</span></div>'; }).join("") + '</div>';
   return { head: header("Teams & Roles", { right: '<button class="ic" data-a="sheet" data-s="addTeam" aria-label="Add a team" style="font-size:30px">+</button>' }), body: body };
 };
 SCREENS.teamRoles = function(o){
@@ -6017,6 +6017,36 @@ upRows = function(list, n){ var g = bySvc(list); if (n) g = g.slice(0, n); retur
 var baseShiftCardJc = shiftCard;
 shiftCard = function(x){ var h = baseShiftCardJc(x), l = jcLink(x); if (!l) return h; var i = h.indexOf('</span></div>', h.indexOf('<div class="sline">')); return i < 0 ? h : h.slice(0, i + 7) + l + h.slice(i + 7); };
 }
+
+/* ---------- Team leader: change, remove, add (Dec 26) ----------
+   Owner: "add a way to change team leaders and remove leader from a team and add a new one". A team's page (More >
+   Services > Teams & Roles > the team; phone and laptop) starts with its leader. Admins only: the server puts back
+   anyone else's change to cfg.leaders (guardRoster). A team has one leader; taking them off keeps them on the team and
+   keeps their serves. People with the level Assistant leader or Leader lead every team they are on, so they are named too. */
+function ldAlso(t){ return on("levels") ? (POOL[t] || []).filter(function(p){ var l = objOf("levels")[p]; return p !== LEADERS[t] && (l === "assistant" || l === "leader"); }) : []; }
+function ldBlock(t){ var p = LEADERS[t], also = ldAlso(t);
+  return '<div class="lbl">Team leader</div><div class="grp"><div class="row">' + (p ? ava(p, 32) : '') + '<div class="m"><div class="t">' + esc(p || "No leader") + '</div>' + (p ? '' : '<div class="s">No one gets this team\'s leader messages.</div>') + '</div>'
+    + '<button class="btn sm sec" style="width:auto;padding:0 14px" data-a="sheet" data-s="teamLeader" data-id="' + esc(t) + '" aria-label="' + (p ? 'Change the leader of ' : 'Add a leader to ') + esc(t) + '">' + (p ? 'Change' : 'Add leader') + '</button></div></div>'
+    + (also.length ? '<p class="small" style="margin:8px 4px 0">Can also lead this team, from the level on their own page: ' + esc(also.join(", ")) + '.</p>' : ''); }
+SHEETS.teamLeader = function(o){ var t = o.id, cur = LEADERS[t] || ""; if (!isAdmin() || !ROLES[t]) return '<h4>Team leader</h4><p class="s">Only an admin can change this.</p>';
+  var az = function(a, b){ return a.toLowerCase() < b.toLowerCase() ? -1 : 1; }, inT = (POOL[t] || []).slice().sort(az), rest = everyone().filter(function(p){ return inT.indexOf(p) < 0; }).sort(az);
+  if (cur && inT.indexOf(cur) < 0 && rest.indexOf(cur) < 0) rest.unshift(cur);
+  var opts = function(l){ return l.map(function(p){ return '<option value="' + esc(p) + '"' + (p === cur ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join(""); };
+  return '<h4>' + esc(t) + ' leader</h4><p class="s">The leader fills this team\'s spots and gets its requests and WhatsApp alerts.</p>'
+    + '<label class="fl" for="tlSel">Leader</label><select class="field" id="tlSel">' + (cur ? '' : '<option value="">Pick a person</option>')
+    + (inT.length ? '<optgroup label="On ' + esc(t) + '">' + opts(inT) + '</optgroup>' : '') + (rest.length ? '<optgroup label="Everyone else">' + opts(rest) + '</optgroup>' : '') + '</select>'
+    + '<div class="btns"><button class="btn" data-a="saveLeader" data-id="' + esc(t) + '">Save</button>'
+    + (cur ? '<button class="btn sec" data-a="rmLeader" data-id="' + esc(t) + '">Remove ' + esc(cur) + ' as leader</button>' : '') + '<button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+function setLeader(t, p){ if (!S.cfg) S.cfg = {}; if (!S.cfg.leaders) S.cfg.leaders = LEADERS; if (p) S.cfg.leaders[t] = p; else delete S.cfg.leaders[t]; LEADERS = S.cfg.leaders; }
+A.saveLeader = function(d){ if (!isAdmin()) { toast("Ask an admin to change leaders."); return; }
+  var p = (document.getElementById("tlSel") || {}).value || "", t = d.id; if (!p) { toast("Pick a person first."); return; }
+  if (p !== LEADERS[t]) { setLeader(t, p); toast(p + " now leads " + t + "."); }
+  S.sheet = null; render.same = true; render(); };
+A.rmLeader = function(d){ if (!isAdmin()) { toast("Ask an admin to change leaders."); return; }
+  var t = d.id, p = LEADERS[t]; if (p) { setLeader(t, ""); toast(p + " no longer leads " + t + "."); }
+  S.sheet = null; render.same = true; render(); };
+var baseTeamRolesLd = SCREENS.teamRoles;
+SCREENS.teamRoles = function(o){ var r = baseTeamRolesLd(o); if (r && r.body && o && !o.noLead && isAdmin()) r.body = ldBlock(o.id) + r.body; return r; }; /* noLead: the laptop shows it above the people */
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }

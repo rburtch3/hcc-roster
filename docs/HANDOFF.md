@@ -42,6 +42,8 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 26 Dec
   Give it away, the leaders' "hands up" counts and "Raised their hand" lists are gone, phone and laptop. Stored data is
   untouched: old `pickup` and `giveaway` requests still show in Requests, and the server still accepts them. Leaders'
   own lists of empty spots (laptop Dashboard "Open spots, next 4 weeks") are not that feature and stay.
+- **Team leaders**: an admin changes, removes or adds a team's leader on the team's page (More > Services > Teams & Roles).
+  One leader per team, in `cfg.leaders`; the name shows in brackets beside the team in the Grid and schedules.
 - **Requests**: volunteers ask for cover or a swap. A swap goes to the teammate first, then the leader
   approves. The volunteer can stop a swap before the teammate answers.
 - **Team Blockouts**: people mark dates they are away. Reminders skip them.
