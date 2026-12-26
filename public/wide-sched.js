@@ -158,7 +158,7 @@ function wsSpotRow(x, sv){ var can = gridCan(x.team), fl = on("flags") ? (S.flag
     + (why.length ? '<div class="wsw">' + esc(why.join(" · ")) + '</div>' : '') + '</div>'
     + right + (can ? '<button class="wsdots" data-a="sheet" data-s="fill" data-id="' + esc(x.id) + '" title="Spot details: flag, note, more" aria-label="Spot details">…</button>' : '') + '</div>'; }
 function wsTeamCard(team, sl, sv){ var ks = ckFor(team, sv.svc), n = sl.filter(function(x){ return x.person && x.status !== "declined"; }).length;
-  return '<div class="wsteam"><div class="wsth"><b>' + esc(team) + '</b><span' + (sl.length && n === sl.length ? ' class="full"' : '') + '>' + n + '/' + sl.length + '</span></div>'
+  return '<div class="wsteam"><div class="wsth"><b>' + esc(team) + teamLead(team) + '</b><span' + (sl.length && n === sl.length ? ' class="full"' : '') + '>' + n + '/' + sl.length + '</span></div>'
     + sl.map(function(x){ return wsSpotRow(x, sv); }).join("")
     + (sv.date >= TODAY && gridCan(team) ? '<div class="row tap ws-add" data-a="sheet" data-s="addSpot" data-id="' + esc(sv.id + "|" + team) + '" tabindex="0" data-wnav title="Add a spot to ' + esc(team) + '"><div class="m"><div class="t">+ Add spot</div></div></div>' : '')
     + ks.map(function(k){ var done = k.items.filter(function(_, i){ return S.ticks[sv.id + "|" + k.id + "|" + i]; }).length;

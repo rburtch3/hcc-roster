@@ -50,6 +50,7 @@ body{background:var(--page);color:var(--page-ink);font:400 15px/1.5 var(--font);
 .body{flex:1;overflow-y:auto;padding:4px 16px 24px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
 .body::-webkit-scrollbar{display:none}
 .big{margin:4px 0 12px;font:700 30px/36px var(--font);letter-spacing:-.4px}
+.tlead{font-weight:400;color:var(--muted);text-transform:none;letter-spacing:0}
 .lbl{margin:20px 4px 8px;font:600 12px/16px var(--font);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
 .lbl a{color:var(--accent);text-transform:none;letter-spacing:0;font:500 14px/16px var(--font);cursor:pointer}
 .card{background:var(--surface);border-radius:18px;padding:16px}
@@ -521,6 +522,8 @@ function noteSvc(){ return lastSvc() || dashSvc(); }
 function dashTitle(sv){ if (!sv) return "Coming up"; var n = daysFrom(sv.date); return n === 0 ? "Today" : n < 7 && dt(sv.date).getUTCDay() === 0 ? "This Sunday" : n < 7 ? "This " + DOW[dt(sv.date).getUTCDay()] : dShort(sv.date); }
 function myBlocks(){ return S.blockouts[ME] || (S.blockouts[ME] = []); }
 function leaderOf(team){ return LEADERS[team] || "your leader"; }
+/* the leader in brackets after a team heading: "Media (Minal)"; nothing for a team with no leader */
+function teamLead(team){ return LEADERS[team] ? ' <span class="tlead">(' + esc(LEADERS[team]) + ')</span>' : ""; }
 function weekOf(iso){ var dow = dt(iso).getUTCDay(), mon = isoAdd(iso, -((dow + 6) % 7)); return [mon, isoAdd(mon, 6)]; }
 function wk(p){ var w = weekOf(TODAY), seen = {}; S.slots.forEach(function(x){ var sv = svc(x.sid); if (x.person === p && x.status !== "declined" && sv.date >= w[0] && sv.date <= w[1]) seen[x.sid] = 1; }); return Object.keys(seen).length; }
 function lastServedText(p, sv){ var past = S.slots.filter(function(x){ return x.person === p && x.status !== "declined" && svc(x.sid).date < sv.date; }).map(function(x){ return svc(x.sid).date; }).sort(); return past.length ? "Last served " + dShort(past[past.length - 1]) : "No serves before this"; }
@@ -1120,7 +1123,7 @@ SCREENS["admin:sched"] = function(){
   Object.keys(ROLES).forEach(function(team){
     var sl = S.slots.filter(function(x){ return x.sid === sv.id && x.team === team; }); if (!sl.length && !spotEmptyTeam(sv, team)) return; /* its last spot removed: still there, with "+ Add spot" */
     var ks = ckFor(team, sv.svc);
-    body += '<div class="lbl">' + team + '<span class="small" style="text-transform:none;letter-spacing:0">' + sl.filter(function(x){ return x.person && x.status !== "declined"; }).length + '/' + sl.length + '</span></div><div class="grp">' + sl.map(function(x){
+    body += '<div class="lbl"><span>' + esc(team) + teamLead(team) + '</span><span class="small" style="text-transform:none;letter-spacing:0">' + sl.filter(function(x){ return x.person && x.status !== "declined"; }).length + '/' + sl.length + '</span></div><div class="grp">' + sl.map(function(x){
       var right = statusChip(x);
       var draft = x.dirty ? (on("drafts") ? ' <span class="chip c-warn">Draft</span>' : '<span class="unpub" title="Not published"></span>') : '';
       return '<div class="row tap" data-a="sheet" data-s="fill" data-id="' + x.id + '"><span class="av' + (x.person && x.status !== "declined" ? '' : ' g') + '">' + (x.person ? initials(x.person) : '+') + '</span><div class="m"><div class="t">' + esc(x.person || "Fill this spot") + draft + '</div><div class="s">' + esc(x.role) + (on("notes") && x.note ? ' · Note: ' + esc(x.note) : '') + '</div></div>' + right + '</div>'; }).join("")
@@ -2659,7 +2662,7 @@ SCREENS["vol:sched"] = function(){
     Object.keys(ROLES).forEach(function(team){
       if (!all && mt.length && mt.indexOf(team) < 0) return;
       var sl = S.slots.filter(function(x){ return x.sid === sv.id && x.team === team; }); if (!sl.length) return; shown++;
-      body += '<div class="lbl">' + esc(team) + '<span class="small" style="text-transform:none;letter-spacing:0">' + sl.filter(function(x){ return x.person && x.status !== "declined"; }).length + '/' + sl.length + '</span></div><div class="list7">' + sl.map(function(x){
+      body += '<div class="lbl"><span>' + esc(team) + teamLead(team) + '</span><span class="small" style="text-transform:none;letter-spacing:0">' + sl.filter(function(x){ return x.person && x.status !== "declined"; }).length + '/' + sl.length + '</span></div><div class="list7">' + sl.map(function(x){
         var who = x.person ? x.person + (x.person === ME ? ' (you)' : '') : 'Open spot';
         return '<div class="wrow">' + (x.person ? ava(x.person, 48) : '<span class="ava open" style="width:48px;height:48px">?</span>') + '<div class="um"><div class="wt">' + esc(who) + '</div><div class="us">' + dot(x.role) + esc(x.role) + '</div></div>' + (x.person && x.status !== "confirmed" ? statusChip(x) : '') + '</div>'; }).join("") + '</div>';
     });
@@ -3960,7 +3963,7 @@ var GRID_WIDE = 900;
   + '.gt th,.gt td{height:28px;box-sizing:border-box;padding:0 8px;border-right:1px solid #E6E6EB;border-bottom:1px solid #E6E6EB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:400}'
   + '.gt thead th{position:sticky;top:0;z-index:3;background:#F7F7F8;height:46px;vertical-align:middle;padding:3px 8px;border-bottom:1px solid #D9D9DF}'
   + '.gt .gk1{position:sticky;left:0;z-index:2;background:#FBFBFC;font-weight:600}'
-  + '.gt .gk2{position:sticky;left:150px;z-index:2;background:#FBFBFC;color:#45454B;border-right:1px solid #CFCFD6}'
+  + '.gt .gk2{position:sticky;left:230px;z-index:2;background:#FBFBFC;color:#45454B;border-right:1px solid #CFCFD6}'
   + '.gt thead .gk1,.gt thead .gk2{z-index:4;background:#F7F7F8;font:600 12px/16px var(--font);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}'
   + '.gt tr.gtop>*{border-top:1px solid #C9C9D1}'
   + '.gh1{font:600 13px/17px var(--font)}.gh2{display:flex;align-items:center;gap:6px;margin-top:2px;font:500 11px/16px var(--font)}'
@@ -4065,11 +4068,11 @@ function gridTh(j){ var sv = GI.cols[j], d = GI.draft[j], one = GI.tab && GI.tab
   var ev = evOn(sv.date).map(function(e){ return e.title; }).join(", ");
   return '<th class="' + cls + '" data-c="' + j + '" title="' + esc(dLong(sv.date) + " · " + gridSvcName(sv.svc) + (ev ? " · " + ev : "")) + '"><div class="gh1">' + (sv.date === TODAY ? 'Today · ' : '') + esc(dShort(sv.date)) + (one ? ' · ' + esc(gridSvcName(sv.svc)) : '') + '</div><div class="gh2">' + st + btn + '</div></th>'; }
 function gridColW(){ return GI.tab && GI.tab.oneoff ? 170 : 132; }
-function gridTable(){ var h = '<colgroup><col style="width:150px"><col style="width:180px">' + GI.cols.map(function(){ return '<col style="width:' + gridColW() + 'px">'; }).join("") + '</colgroup>';
+function gridTable(){ var h = '<colgroup><col style="width:230px"><col style="width:180px">' + GI.cols.map(function(){ return '<col style="width:' + gridColW() + 'px">'; }).join("") + '</colgroup>';
   h += '<thead><tr><th class="gk1">Team</th><th class="gk2">Role</th>' + GI.cols.map(function(_, j){ return gridTh(j); }).join("") + '</tr></thead><tbody>';
   GI.rows.forEach(function(rw, i){ var t = '';
     for (var j = 0; j < GI.cols.length; j++) t += gridTd(i, j);
-    h += '<tr class="' + (rw.first ? 'gtop' : '') + (rw.can ? '' : ' gro') + '"><td class="gk1" title="' + esc(rw.team) + '">' + gridTeamCell(rw, i) + '</td><td class="gk2" title="' + esc(rw.label + (rw.can ? '' : ' · ' + rw.team + ' leaders change this row')) + '">' + esc(rw.label) + '</td>' + t + '</tr>'; });
+    h += '<tr class="' + (rw.first ? 'gtop' : '') + (rw.can ? '' : ' gro') + '"><td class="gk1" title="' + esc(rw.team + (LEADERS[rw.team] ? " (" + LEADERS[rw.team] + ")" : "")) + '">' + gridTeamCell(rw, i) + '</td><td class="gk2" title="' + esc(rw.label + (rw.can ? '' : ' · ' + rw.team + ' leaders change this row')) + '">' + esc(rw.label) + '</td>' + t + '</tr>'; });
   return h + '</tbody>'; }
 /* services to publish in the grid's weeks, every tab: drafts with changes, or never published */
 function gridPubList(){ var sc = gridScope(), start = GRID.start || TODAY, end = isoAdd(start, GRID.weeks * 7 - 1), dirty = {};
@@ -4102,7 +4105,7 @@ SCREENS["admin:grid"] = function(){
   var body = !GI.tab ? '<div class="empty">No services yet.</div>'
     : !GI.cols.length ? '<div class="empty">No ' + esc(GI.tab.oneoff ? "one-off" : GI.tab.name) + ' services in these weeks.</div>'
     : !GI.rows.length ? '<div class="empty">No spots to show.</div>'
-    : '<div class="gwrap" id="gwrap" tabindex="0" aria-label="Roster grid"><table class="gt" id="gtbl" style="width:' + (330 + GI.cols.length * gridColW()) + 'px">' + gridTable() + '</table></div>';
+    : '<div class="gwrap" id="gwrap" tabindex="0" aria-label="Roster grid"><table class="gt" id="gtbl" style="width:' + (410 + GI.cols.length * gridColW()) + 'px">' + gridTable() + '</table></div>';
   var foot = '<div class="gfoot"><b>Type</b> a name or press <b>Enter</b> to fill · <b>Enter</b> to save · <b>Delete</b> leaves open · <b>Ctrl+C / Ctrl+V</b> copy and paste with Google Sheets · <b>Ctrl+Z</b> undo · <b>Right-click</b> or <b>…</b> for flags, notes and more · Changes are drafts until you publish</div>';
   return { head: gridHead(), body: bar + body + foot, noTabs: true }; };
 /* ---- selection ---- */
@@ -4123,7 +4126,7 @@ function gridSelPaint(){ var tb = document.getElementById("gtbl"); if (!tb || !G
   var cur = gridTdEl(a.i, a.j); if (cur) cur.classList.add("gsel"); }
 function gridSeeCell(i, j){ var gw = document.getElementById("gwrap"), el = gridTdEl(i, j); if (!gw || !el) return;
   var w = gw.getBoundingClientRect(), r = el.getBoundingClientRect(), tb = document.getElementById("gtbl"), k2 = tb && tb.querySelector("thead .gk2");
-  var top = tb && tb.tHead ? tb.tHead.getBoundingClientRect().bottom : w.top + 46, left = k2 ? k2.getBoundingClientRect().right : w.left + 330;
+  var top = tb && tb.tHead ? tb.tHead.getBoundingClientRect().bottom : w.top + 46, left = k2 ? k2.getBoundingClientRect().right : w.left + 410;
   if (r.top < top - 1) gw.scrollTop -= top - r.top; else if (r.bottom > w.bottom - 14) gw.scrollTop += r.bottom - w.bottom + 14;
   if (r.left < left - 1) gw.scrollLeft -= left - r.left; else if (r.right > w.right - 14) gw.scrollLeft += r.right - w.right + 14; }
 function gridSelect(i, j, extend){ if (!GI || !GI.rows.length || !GI.cols.length) return;
@@ -4160,7 +4163,7 @@ function gridUndo(){ gridUndoStep(GRID.undo, GRID.redo, true); }
 function gridRedo(){ gridUndoStep(GRID.redo, GRID.undo, false); }
 /* after a change: redraw only the grid, and save the way every change in Roster is saved */
 function gridChanged(){ gridPaint(); saveSoon(); gridStatus(); }
-function gridPaint(){ var tb = document.getElementById("gtbl"); if (!tb || !gridOn()) return; gridBuild(); tb.style.width = (330 + GI.cols.length * gridColW()) + "px"; tb.innerHTML = gridTable(); gridRefs(); gridSelPaint();
+function gridPaint(){ var tb = document.getElementById("gtbl"); if (!tb || !gridOn()) return; gridBuild(); tb.style.width = (410 + GI.cols.length * gridColW()) + "px"; tb.innerHTML = gridTable(); gridRefs(); gridSelPaint();
   var pa = document.getElementById("gpall"); if (pa) { var n = gridPubList().length; pa.disabled = !n; pa.textContent = n ? "Publish all (" + n + ")" : "All published"; }
   if (GRID.edit) gridPlace(); }
 function gridRefs(){ var tb = document.getElementById("gtbl"); GI.td = []; if (!tb || !tb.tBodies[0]) return;
@@ -4432,11 +4435,11 @@ function spotAddRow(sv, team){ if (!sv || sv.date < TODAY || !spotCan(team)) ret
    with "+ Add spot", so removing its last spot can be undone there (the Grid keeps its rows anyway) */
 function spotEmptyTeam(sv, team){ return !!sv && sv.date >= TODAY && spotCan(team) && !!((ROLES[team] || {})[sv.svc] || []).length; }
 /* the Grid: the team's name on its first row; "+ Add spot" on its second, or a "+" beside the name if it has one row
-   (the words are drawn by CSS, so the cell's text stays the team's name) */
+   (the words are drawn by CSS, so the cell's text stays the team's name and its leader) */
 function gridTeamCell(rw, i){ var nx = GI && GI.rows[i + 1], one = rw.first && !(nx && nx.team === rw.team && !nx.first), pv = GI && GI.rows[i - 1];
   var btn = function(c){ return '<button class="gadd' + c + '" data-a="gridAddSpot" data-id="' + esc(rw.team) + '" title="Add a spot to ' + esc(rw.team) + '" aria-label="Add a spot to ' + esc(rw.team) + '"></button>'; };
   var any = rw.can && spotGridDates().length; /* no button on weeks that are all past */
-  if (rw.first) return esc(rw.team) + (any && one ? btn(" one") : '');
+  if (rw.first) return esc(rw.team) + teamLead(rw.team) + (any && one ? btn(" one") : '');
   return any && pv && pv.first && pv.team === rw.team ? btn("") : ''; }
 /* dates the Grid shows, from today on */
 function spotGridDates(){ return GI ? GI.cols.filter(function(sv){ return sv.date >= TODAY; }) : []; }
