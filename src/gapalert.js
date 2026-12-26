@@ -37,7 +37,7 @@ const flat = (t) => String(t == null ? "" : t).replace(/[\r\n\t]+/g, " ").replac
 export function istMins(now) { const d = new Date(now + IST); return d.getUTCHours() * 60 + d.getUTCMinutes(); }
 /** The date `days` days from today in India: the services on it are the ones to check. */
 export function gapDate(now, days) { return addDays(istDate(now), days); }
-/** The link to one service on the Schedule. The short address (APP_URL) drops paths, so the Worker's own address. */
+/** The link to one service on the Schedule. The Worker's own address, not the forwarding one (APP_URL), so it opens straight there. */
 export function gapLink(env, sv) {
   const a = (env && env.APP_URL) || "", base = /workers\.dev|localhost|127\.0\.0\.1/.test(a) ? a.replace(/\/+$/, "") : LIVE_URL;
   return base + "/admin/sched?day=" + sv.date + "&svc=" + encodeURIComponent(sv.sid || sv.id);

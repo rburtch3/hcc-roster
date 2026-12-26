@@ -1,7 +1,7 @@
 # HCC Roster
 
-The HCC volunteer roster app. Live at https://roster.hyderabadchristiancenter.com (also
-https://hcc-roster.flat-glade-359b.workers.dev).
+The HCC volunteer roster app. Share https://hcc-roster.web.app (it forwards to
+https://hcc-roster.flat-glade-359b.workers.dev, where Roster runs; https://roster.hyderabadchristiancenter.com does too).
 
 - `public/index.html` is the whole phone app (one script). `public/wide-*.js` add the laptop views.
 - `src/worker.js` is the Cloudflare Worker. It keeps one shared copy of the roster in a Durable Object

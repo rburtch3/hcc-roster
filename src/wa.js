@@ -65,7 +65,8 @@ function hmOf(t) { const m = String(t || "").match(/(\d{1,2}):(\d{2})\s*([AP]M)/
 function clock(at) { const [h, m] = String(at).split(":").map(Number); return ((h % 12) || 12) + ":" + String(m).padStart(2, "0") + " " + (h < 12 ? "AM" : "PM"); }
 
 /* Dec 1 (owner: an easier address). roster.hyderabadchristiancenter.com is a Hostinger redirect to the app's root, and it
-   drops paths, so links people get point at the root of the short address; the app opens on their own schedule. */
+   drops paths. It is the fixed address of the button in the approved WhatsApp templates, so it stays here until those change.
+   The address to share is https://hcc-roster.web.app (Dec 26, APP_URL): Firebase Hosting forwards it, paths kept. */
 export const SHORT_URL = "https://roster.hyderabadchristiancenter.com";
 export function appLink(appUrl) { return /workers\.dev|localhost|127\.0\.0\.1/.test(appUrl || "") || !appUrl ? (appUrl ? appUrl + "/vol/sched" : SHORT_URL) : appUrl; }
 /** A phone number as WhatsApp wants it: country code and digits, no +. India by default. "" when it isn't a number. */

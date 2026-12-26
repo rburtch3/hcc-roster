@@ -6,7 +6,10 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 26 Dec
 
 - Repo `rburtch3/hcc-roster`. `main` is live; pushing to `main` deploys through Cloudflare Workers Builds.
 - Cloudflare Worker `hcc-roster` on "Info@hyderabadchristiancenter.com's Account".
-  Live: https://roster.hyderabadchristiancenter.com and https://hcc-roster.flat-glade-359b.workers.dev
+  Live: https://hcc-roster.flat-glade-359b.workers.dev
+- Address to share: https://hcc-roster.web.app (Dec 26). It is a Firebase Hosting site, `hcc-roster` in project
+  `hcc-follow-up-72300`, whose only content is a 302 that keeps the path. Invites and `APP_URL` use it. The older
+  https://roster.hyderabadchristiancenter.com (Hostinger) forwards the home page only; the approved WhatsApp templates' button uses it.
 - Data: one Durable Object (`RosterStore`). Workers KV holds nightly backups (`BACKUPS`) and suggestion
   screenshots (`SUGGEST`).
 - Sign-in: Firebase project `hcc-follow-up-72300` (Google, SMS code, email link). Roles are kept in Roster, not in HCC Hub.
