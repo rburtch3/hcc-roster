@@ -1915,7 +1915,7 @@ SCREENS["admin:more"] = function(){
 };
 function rolesCfg(){ if (!S.cfg) S.cfg = {}; if (!S.cfg.roles) S.cfg.roles = ROLES; if (!S.cfg.pool) S.cfg.pool = POOL; }
 SCREENS.svcRoles = function(){
-  var body = '<p class="small" style="margin:12px 0 4px">Tap a team to add or remove positions. Service times are under More &gt; Service times.</p><div class="list7">'
+  var body = '<p class="small" style="margin:12px 0 4px">Tap a team to add or remove positions. Service times are under More &gt; Services &gt; Service times.</p><div class="list7">'
     + Object.keys(ROLES).map(function(t, i){ var per = Object.keys(SVC).filter(function(k){ return (ROLES[t][k] || []).length; }).map(function(k){ return k + " " + ROLES[t][k].length; });
       return '<div class="tpick" data-a="push" data-s="teamRoles" data-id="' + esc(t) + '"><span class="tic" style="background:' + TCOL[i % TCOL.length] + '">' + esc(t.charAt(0)) + '</span><span class="m"><span class="t" style="display:block">' + esc(t) + '</span><span class="s" style="display:block">' + esc(per.join(" · ") || "No positions yet") + ' · ' + (POOL[t] || []).length + ' people</span></span><span class="chev">›</span></div>'; }).join("") + '</div>';
   return { head: header("Teams & Roles", { right: '<button class="ic" data-a="sheet" data-s="addTeam" aria-label="Add a team" style="font-size:30px">+</button>' }), body: body };
