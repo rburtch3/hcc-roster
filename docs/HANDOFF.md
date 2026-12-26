@@ -1,6 +1,6 @@
 # Roster handoff
 
-Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec 2026.
+Notes for whoever (a person or Claude Code) picks Roster up next. Updated 26 Dec 2026.
 
 ## Where things are
 
@@ -27,6 +27,13 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 
 ## What Roster does
 
+- **More, for admins** (HYD-237, Dec 26): on a phone, the everyday rows (people, blockouts, service notes, reports), then four
+  menus: New people, Services, Messages & alerts, App settings (screens `moreNew`, `moreServices`, `moreMsgs`, `moreApp`).
+  `MORE_MENUS` and `moreLayout` in `public/index.html` say which row goes where; a row nobody placed shows under "More". The
+  laptop's list shows every row under the same headings. Older addresses such as `/admin/more/backups` still work.
+- **Going back** (HYD-236, Dec 26): the browser's history is the trail, and the phone's own edge swipe steps it. Don't add a
+  swipe handler: a second one goes back two screens. Each step keeps its scroll spot, and a list's typed search
+  (`SEARCH_BOX`) comes back with it.
 - **Schedule**: services by date; team leaders fill spots; admins publish. A spot's Fill sheet (phone, and the
   laptop's "Spot details") has "⚑ Flag <name>" under "now <name>" (Dec 17): it opens a short reason box for the person on
   the spot; a flag shows there with Clear. An empty spot has no Flag. Flags are kept in `flags` by spot. An admin can cancel a published
@@ -49,7 +56,7 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
   apart from the roster in the store item `interests` (`src/interests.js`), never in `/api/state`. `GET /api/interests`
   gives admins and team leaders everyone's and anyone else only their own; `PUT { name, entry }` saves one person's
   (only that person or an admin). Old `interestsBy` in the roster moves to the item once (heartbeat, or the next save).
-- **Reports** (HYD-181): More > Planning > Reports, for admins (every team, with a team filter) and team leaders
+- **Reports** (HYD-181): More > Reports, for admins (every team, with a team filter) and team leaders
   (their teams only). For a date range: serves per person (scheduled, coming up, came, late, no-show, sick or called
   off, not marked, came rate), serves per month, and "Close to burnout" (in the last 4 weeks, served 3+ of the weeks
   and at least 1.5 times the average). Worked out in the page from services, spots and `attend`; nothing new is
@@ -60,9 +67,9 @@ Notes for whoever (a person or Claude Code) picks Roster up next. Updated 16 Dec
 - **Gap alerts** (HYD-179, `src/gapalert.js`): a set number of days before a published service (default 3, 1 to 14),
   each team leader with empty spots on their team gets one WhatsApp for that service (the `roster_alert` template) with
   a link to the service. Once per service per team (`gapSent`), 9:00 AM to 9:30 PM India time, only while Send
-  reminders is on. On/off and days: More > WhatsApp reminders (`waCfg.gap`).
+  reminders is on. On/off and days: More > Messages & alerts > WhatsApp reminders (`waCfg.gap`).
 - **Alerts** (`src/alerts.js`): sign-in, reminder or save errors go to admins on WhatsApp.
-- **Backups** (`src/backup.js`): every night, 30 kept, restore from More > Backups. Removing a person saves a
+- **Backups** (`src/backup.js`): every night, 30 kept, restore from More > App settings > Backups. Removing a person saves a
   copy first.
 - **Suggest a change** (`src/suggest.js`): needs the Worker secret `LINEAR_API_KEY`.
 - **HCC Hub link** (`src/hubpeople.js`): the Hub sends people to `/hub/people`.

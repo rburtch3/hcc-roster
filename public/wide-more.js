@@ -13,7 +13,8 @@
 RosterIn(function(){
 "use strict";
 
-var WM_OWN = ["profile", "admins", "accessReqs", "linkMe", "invite", "svcTimes", "notifSettings", "calsync", "emerg", "phonesAdd", "notes", "backups", "alerts", "suggests", "reports"]; /* reports: HYD-181 */
+var WM_OWN = ["profile", "admins", "accessReqs", "linkMe", "invite", "svcTimes", "notifSettings", "calsync", "emerg", "phonesAdd", "notes", "backups", "alerts", "suggests", "reports", /* reports: HYD-181 */
+  "moreNew", "moreServices", "moreMsgs", "moreApp"]; /* the phone's menus in More (HYD-237), for a window made wider or a shared link */
 var WM_SPARE = ["avail", "myReqs"]; /* drawn here too, unless another file registered them first */
 
 (function(){ var st = document.createElement("style"); st.textContent =

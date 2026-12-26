@@ -17,7 +17,7 @@ Roster has its own sign-in page, `/signin` (`src/auth.js`): Google or an SMS cod
 Firebase project `hcc-follow-up-72300` (`HUB_PROJECT_ID`). After sign-in Roster sets its own signed cookie
 `roster_session` (14 days; `SESSION_SECRET` if set, else a key kept in the Durable Object).
 
-- **Admins**: a list of verified emails or phone numbers kept in Roster (More > Admins), starting with
+- **Admins**: a list of verified emails or phone numbers kept in Roster (More > App settings > Admins), starting with
   info@hyderabadchristiancenter.com.
 - **Team leaders**: whoever Roster's own data names as a team's leader.
 - **Volunteers**: everyone else who is signed in and linked to a Roster name.
@@ -36,7 +36,7 @@ Error alerts (`src/alerts.js`) use the approved template `roster_alert`.
 ## Other parts
 
 - **Nightly backups** (`src/backup.js`): 2:00 AM India time into Workers KV `BACKUPS`, newest 30 kept.
-  More > Backups restores one.
+  More > App settings > Backups restores one.
 - **Suggest a change** (`src/suggest.js`): the bug button files a note in Linear (team HYD, project HCC
   Roster). Needs the Worker secret `LINEAR_API_KEY`.
 - **Remove or rename a person** (`src/remove.js`, `src/rename.js`).

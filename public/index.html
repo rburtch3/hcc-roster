@@ -3049,11 +3049,9 @@ document.head.appendChild(navCss);
 /* tapping a tab is always a new step in the trail */
 var baseTab24 = A.tab;
 A.tab = function(d, el){ TAB_NAV = true; try { return baseTab24(d, el); } finally { TAB_NAV = false; } };
-/* in the installed app (no browser bar), swipe from the left edge to go back; Safari already does this itself */
-var EDGE = null;
-document.addEventListener("touchstart", function(e){ var t = e.touches[0]; EDGE = (STANDALONE && e.touches.length === 1 && t.clientX < 22 && !S.sheet) ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
-document.addEventListener("touchend", function(e){ if (!EDGE) return; var t = e.changedTouches[0], dx = t.clientX - EDGE.x, dy = Math.abs(t.clientY - EDGE.y); EDGE = null;
-  if (dx > 70 && dy < 50 && (canBack() || S.stack.length)) A.back({}); }, { passive: true });
+/* HYD-236 (Dec 26), owner: "Sliding back from certain admin screens brings me to messages tab". The installed app had its
+   own swipe from the left edge here. The phone's own back swipe works in the installed app too, so one swipe went back
+   twice: past More, to the tab before it. The swipe is the phone's alone now; popstate above draws the screen. */
 
 /* Nov 17 (user): volunteers don't accept or decline serves. Like a shift, the leader rosters them;
    the only thing a volunteer does on a serve is Request Coverage, and nothing changes until a leader approves. */
@@ -3854,8 +3852,18 @@ SCREENS["admin:more"] = function(o){ var r = baseAdminMore29(o); if (!r || !r.bo
    the same screen, or new data arriving from the server used to throw away whatever was in the other boxes. Now a
    redraw of the same screen puts back each box you had changed, unless the roster itself changed (a sent message
    clears its box) or the redraw gave that box a new value on purpose. */
-var KEEP = { sig: "", snap: "" };
-function viewSig(){ return S.view + "|" + JSON.stringify(S.tab) + "|" + (S.stack || []).map(function(e){ return e.s + ":" + (e.id == null ? "" : e.id); }).join("/") + "|" + (S.sheet ? S.sheet.s + ":" + (S.sheet.id == null ? "" : S.sheet.id) : ""); }
+var KEEP = { sig: "", snap: "", scr: "" };
+/* ---------- search kept rule ---------- */
+/* HYD-236 (Dec 26), owner: "Save screen state of previous screen to go back to". What is typed in a list's search box is
+   noted with its screen before each redraw. Going back to that screen, or closing a sheet on it, types it in again.
+   Opening the screen afresh starts empty. */
+var SEARCH_BOX = { teamSearch: 1, volSearch: 1 }, SEARCH_AT = {};
+function searchNote(scr, els){ var el = els.filter(function(x){ return SEARCH_BOX[x.id]; })[0];
+  if (el && el.value.trim()) SEARCH_AT[scr] = { id: el.id, val: el.value }; else delete SEARCH_AT[scr]; }
+function searchFor(scr){ return SEARCH_AT[scr] || null; }
+/* ---------- end of the search kept rule ---------- */
+function screenSig(){ return S.view + "|" + JSON.stringify(S.tab) + "|" + (S.stack || []).map(function(e){ return e.s + ":" + (e.id == null ? "" : e.id); }).join("/"); }
+function viewSig(){ return screenSig() + "|" + (S.sheet ? S.sheet.s + ":" + (S.sheet.id == null ? "" : S.sheet.id) : ""); }
 function fieldEls(){ return [].slice.call(app.querySelectorAll("input, textarea, select")).filter(function(el){ return el.type !== "file" && el.type !== "hidden"; }); }
 function fieldState(el){ var cb = el.type === "checkbox" || el.type === "radio", def;
   if (el.tagName === "SELECT") { def = el.options.length ? el.options[0].value : ""; [].forEach.call(el.options, function(o){ if (o.defaultSelected) def = o.value; }); }
@@ -3864,7 +3872,8 @@ function fieldState(el){ var cb = el.type === "checkbox" || el.type === "radio",
 var baseRender25 = render;
 render = function(){
   var force = render.keep; render.keep = false;
-  var before = null, focus = null;
+  var before = null, focus = null, was = KEEP.scr;
+  if (loaded && app.firstChild && was) searchNote(was, fieldEls());
   if (loaded && app.firstChild && viewSig() === KEEP.sig) { var els = fieldEls(), st = els.map(fieldState);
     if (st.some(function(x){ return x.val !== x.def; }) && (force || snapshot() === KEEP.snap)) { before = st;
       var act = document.activeElement, ai = els.indexOf(act);
@@ -3879,7 +3888,9 @@ render = function(){
       if (el.id === "volSearch" || el.id === "teamSearch" || el.id === "fillSearch") el.dispatchEvent(new Event("input", { bubbles: true })); });
     if (focus && same && now[focus.i] && document.activeElement !== now[focus.i] && !app.contains(document.activeElement)) { var f = now[focus.i]; f.focus();
       try { if (focus.a != null) f.setSelectionRange(focus.a, focus.b); } catch (e) {} } }
-  KEEP.sig = viewSig(); KEEP.snap = loaded ? snapshot() : ""; };
+  KEEP.sig = viewSig(); KEEP.snap = loaded ? snapshot() : ""; KEEP.scr = loaded ? screenSig() : "";
+  var q = searchFor(KEEP.scr), box = q && (POPPING || UP_NAV || KEEP.scr === was) ? document.getElementById(q.id) : null;
+  if (box && !box.value) { box.value = q.val; box.dispatchEvent(new Event("input", { bubbles: true })); } };
 
 /* ---------- A spot's name, status and draft mark merge as one (Dec 1) ----------
    Two saves at once (two phones, or a phone and the Google Sheet sync) were merged field by field. A phone clearing a
@@ -5388,8 +5399,8 @@ A.rmPerson = function(d){ var p = d.id; if (rmBusy || !p) return;
    of people section / move add phone numbers, alerts, whatsapp reminders, Notifications to Admin section / Change
    Events to Event Banners / move signed in sign out to bottom of the more menu / remove your roster name and just add a
    toggle that says admin serves too".
-   The admin's More is rebuilt from the rows the earlier layers drew (each keeps its own subtitle and what it opens):
-   People, Planning, Admin, then Signed in. A team leader's More gets the same names and the same People order.
+   The admin's More is rebuilt from the rows the earlier layers drew (each keeps its own subtitle and what it opens),
+   in the places moreLayout gives them (Dec 26), then Signed in. A team leader's More gets the same names and the same People order.
    The laptop More shows this same list on its left. */
 function mrRows(html){ var out = {};
   /* each row ends at its chev: rows hold no other rows */
@@ -5400,17 +5411,43 @@ function mrGroup(lbl, rows){ rows = rows.filter(Boolean); return rows.length ? '
 function mrServe(){ var n = hubName();
   return '<label class="row tap" id="serveRow"><div class="m"><div class="t">Admin serves too</div><div class="s">' + (n ? "As " + esc(n) + ". Volunteer view shows your serves." : "Off") + '</div></div>'
     + '<input type="checkbox" class="tog" data-a="serveToggle" aria-label="Admin serves too"' + (n ? ' checked' : '') + '></label>'; }
+/* the rows of More by key, with the names the owner picked (Dec 4), and the two that are only made here */
+function mrAll(html){ var rows = mrRows(html);
+  rows.contacts = mrName(rows.contacts, "Team", "Team Members &amp; Ministry Workers"); rows.svcRoles = mrName(rows.svcRoles, "Services and roles", "Teams &amp; Roles");
+  rows.eventsAdmin = mrName(rows.eventsAdmin, "Events", "Event Banners");
+  if (typeof sgLine === "function") rows.suggests = row("Suggested changes", sgLine(), "push", "suggests");
+  rows.serve = mrServe(); return rows; }
+/* ---------- more layout rule ---------- */
+/* HYD-237 (Dec 26), owner: "Simplify the admin screens. Too many sections. Make it simple and organize sections more
+   logical." The admin's More had over 20 rows. It now has what is used every week, then four menus for setting things
+   up, then your own rows. Nothing was removed, and every screen keeps its address. */
+var MORE_MAIN = ["contacts", "blockouts", "notes", "reports"], MORE_YOU = ["avail", "emerg", "calsync", "myReqs", "todosVol"];
+var MORE_MENUS = [
+  { s: "moreNew", t: "New people", sub: "Invites, requests, phone numbers", keys: ["invite", "accessReqs", "phonesAdd", "todosAdmin"] },
+  { s: "moreServices", t: "Services", sub: "Roles, times, templates, checklists", keys: ["svcRoles", "svcTimes", "templates", "checklistsAdmin", "eventsAdmin"] },
+  { s: "moreMsgs", t: "Messages & alerts", sub: "WhatsApp reminders, alerts, notifications", keys: ["waAdmin", "alerts", "notifSettings"] },
+  { s: "moreApp", t: "App settings", sub: "Admins, backups, suggested changes", keys: ["admins", "backups", "suggests", "serve"] }];
+/* rows: { key: html }. Which key goes where; a row with no place (one added later) goes to rest, so it still shows. */
+function moreLayout(rows){ var used = { signOut: 1, linkMe: 1 }, have = function(ks){ return ks.filter(function(k){ used[k] = 1; return !!rows[k]; }); };
+  var l = { laptop: have(["grid"]), main: have(MORE_MAIN), you: have(MORE_YOU),
+    menus: MORE_MENUS.map(function(m){ return { s: m.s, t: m.t, sub: m.sub, keys: have(m.keys) }; }).filter(function(m){ return m.keys.length; }) };
+  l.rest = Object.keys(rows).filter(function(k){ return rows[k] && !used[k]; }); return l; }
+/* ---------- end of the more layout rule ---------- */
 var baseAdminMoreMr = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(o){ var r = baseAdminMoreMr(o); if (!r || !r.body || !isAdmin()) return r;
-  var b = r.body, rows = mrRows(b), first = b.indexOf('<div class="lbl">'); if (first < 0) return r;
-  var top = b.slice(0, first), out = mrGroup("On a laptop", [rows.grid]) + mrGroup("People", [mrName(rows.contacts, "Team", "Team Members &amp; Ministry Workers"), rows.invite, rows.blockouts, rows.todosAdmin])
-    + mrGroup("Planning", [mrName(rows.svcRoles, "Services and roles", "Teams &amp; Roles"), rows.svcTimes, rows.notes, rows.templates, rows.checklistsAdmin, mrName(rows.eventsAdmin, "Events", "Event Banners")])
-    + mrGroup("Admin", [rows.accessReqs, rows.admins, rows.backups, rows.phonesAdd, rows.alerts, rows.waAdmin, rows.notifSettings, (typeof sgLine === "function" ? row("Suggested changes", sgLine(), "push", "suggests") : ""), mrServe()]);
-  var used = ["contacts", "invite", "blockouts", "todosAdmin", "svcRoles", "svcTimes", "notes", "templates", "checklistsAdmin", "eventsAdmin", "accessReqs", "admins", "backups", "phonesAdd", "alerts", "waAdmin", "notifSettings", "signOut", "linkMe", "grid"];
-  var rest = Object.keys(rows).filter(function(k){ return used.indexOf(k) < 0; }).map(function(k){ return rows[k]; }); /* a row added later still shows */
-  if (rest.length) out += mrGroup("More", rest);
+  var b = r.body, rows = mrAll(b), first = b.indexOf('<div class="lbl">'); if (first < 0) return r;
+  var l = moreLayout(rows), pick = function(ks){ return ks.map(function(k){ return rows[k]; }); }, out = mrGroup("On a laptop", pick(l.laptop)) + mrGroup("Roster", pick(l.main));
+  /* the laptop's list has room for every row; the phone opens each menu as its own screen */
+  out += gridWide() ? l.menus.map(function(m){ return mrGroup(esc(m.t), pick(m.keys)); }).join("")
+    : mrGroup("Set up", l.menus.map(function(m){ var n = m.s === "moreNew" && ACC ? ACC.requests.length : 0;
+      return row(m.t, n ? n + (n === 1 ? " sign-in request" : " sign-in requests") + " waiting" : m.sub, "push", m.s); }));
+  out += mrGroup("You", pick(l.you)) + mrGroup("More", pick(l.rest));
   if (rows.signOut) out += mrGroup("Signed in", [rows.signOut]) + '<p class="small" style="margin:6px 4px 0">Tap to sign out.</p>';
-  r.body = top + out; return r; };
+  r.body = b.slice(0, first) + out; return r; };
+/* one menu's screen: its rows, the same as More would show */
+MORE_MENUS.forEach(function(m){ ADMIN_ONLY[m.s] = 1;
+  SCREENS[m.s] = function(){ var r = baseAdminMoreMr(), rows = mrAll((r && r.body) || "");
+    return { head: header(m.t), body: '<div class="grp">' + m.keys.map(function(k){ return rows[k] || ""; }).join("") + '</div>' }; }; });
 /* a team leader's More: the same names, Team Members & Ministry Workers first under People */
 var baseLeadMoreMr = SCREENS["admin:more"];
 SCREENS["admin:more"] = function(o){ var r = baseLeadMoreMr(o); if (!r || !r.body || isAdmin()) return r;

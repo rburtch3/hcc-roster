@@ -1,6 +1,6 @@
 # WhatsApp reminders: setup
 
-Roster sends each person who serves a WhatsApp reminder through the official WhatsApp Cloud API (Meta), at the times set in Roster under **More > WhatsApp reminders**. Each reminder says which services, which teams and when (the same day, the day before, 2, 3 or 7 days before at a time, or a number of hours before the arrive time). You can have up to 10. Reminders due at the same time go out as one message per person.
+Roster sends each person who serves a WhatsApp reminder through the official WhatsApp Cloud API (Meta), at the times set in Roster under **More > Messages & alerts > WhatsApp reminders**. Each reminder says which services, which teams and when (the same day, the day before, 2, 3 or 7 days before at a time, or a number of hours before the arrive time). You can have up to 10. Reminders due at the same time go out as one message per person.
 
 The two reminders Roster starts with are the ones it always sent:
 
@@ -40,10 +40,10 @@ WhatsApp's terms don't allow unofficial clients and can ban the number. Use a sp
    ```
 
 5. Scan the QR code with the spare phone: **WhatsApp > Settings > Linked devices > Link a device**.
-6. In Roster, open **More > WhatsApp reminders**. It shows "Baileys bridge (testing)" and "Running, WhatsApp connected".
+6. In Roster, open **More > Messages & alerts > WhatsApp reminders**. It shows "Baileys bridge (testing)" and "Running, WhatsApp connected".
 7. **Send a test** to your own number. Then switch **Send reminders** on.
 
-The bridge must be running at the times set in Roster under More > WhatsApp reminders, and the Mac must not be asleep. Reminders wait for it if it is off, and are dropped once the arrive time has passed. Run only one bridge at a time. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
+The bridge must be running at the times set in Roster under More > Messages & alerts > WhatsApp reminders, and the Mac must not be asleep. Reminders wait for it if it is off, and are dropped once the arrive time has passed. Run only one bridge at a time. It sends at most 80 messages a day. If the computer stops, run `node bridge.js` again: it never sends the same reminder twice.
 
 When the Cloud API is set up too, the admin screen lets you choose which one sends.
 
@@ -137,7 +137,7 @@ Switch the app to **Live** (top of the app dashboard). Meta asks for a privacy p
 
 ## 5. In Roster
 
-1. Go to **More > WhatsApp reminders**. It should no longer say "Not set up yet".
+1. Go to **More > Messages & alerts > WhatsApp reminders**. It should no longer say "Not set up yet".
 2. **Send a test** to your own WhatsApp number. You should get the reminder.
 3. Under **Coming up**, tap each send to check who will get it, and who won't and why. Tap a reminder to change its services, teams or time.
 4. Add the missing phone numbers on each person's page.
@@ -156,7 +156,7 @@ Under **Past sends**, tap a send, then a person: it shows the exact message they
 
 If Meta is busy, Roster tries again a minute later, up to three times. If Meta doesn't answer at all, the message shows as "Not sure": Meta may have sent it, so Roster doesn't send it again. Other failures stay failed: fix the cause, then open that send in **Past sends** and tap **Send again to … failed**. It sends only to the people whose message failed and whose arrive time hasn't passed. To send a coming reminder early, open it under **Coming up** and tap **Send these now**. Nobody gets the same reminder twice.
 
-People can turn reminders off in **More > Notifications > WhatsApp reminders**. Replies sent to the number are not read by Roster.
+People can turn reminders off in **More > Notifications > WhatsApp reminders** (admins: More > Messages & alerts > Notifications). Replies sent to the number are not read by Roster.
 
 ## Gap alerts (empty spots)
 
@@ -166,7 +166,7 @@ A set number of days before each published service (3 by default; 1 to 14), each
 Roster alert: Sunday Morning, Sun 20 Dec: Media still needs Sound, Lights. Fill them: https://hcc-roster.flat-glade-359b.workers.dev/admin/sched?... Open Roster to check.
 ```
 
-It uses the same `roster_alert` template as the alerts below, so there is nothing new to set up in Meta. It goes out once per service per team, between 9:00 AM and 9:30 PM India time, and only while **Send reminders** is on. Draft and cancelled services never send one. A leader with no usable number is skipped. Switch it on or off and pick the days in **More > WhatsApp reminders > Gap alerts**; the last sends and who was skipped show there too. The code is in `src/gapalert.js`.
+It uses the same `roster_alert` template as the alerts below, so there is nothing new to set up in Meta. It goes out once per service per team, between 9:00 AM and 9:30 PM India time, and only while **Send reminders** is on. Draft and cancelled services never send one. A leader with no usable number is skipped. Switch it on or off and pick the days in **More > Messages & alerts > WhatsApp reminders > Gap alerts**; the last sends and who was skipped show there too. The code is in `src/gapalert.js`.
 
 ## Alerts
 
@@ -184,13 +184,13 @@ What Roster watches:
 | Errors | Roster hit more than 5 errors in 15 minutes |
 | Nightly backup | The backup failed, or there has been none for more than 26 hours |
 
-Each alert is sent at most once every 6 hours while it stays broken, and once more ("fixed: …") when it recovers. Every alert also shows in Roster: a red banner on the admin's Dashboard, and the list under **More > Alerts**.
+Each alert is sent at most once every 6 hours while it stays broken, and once more ("fixed: …") when it recovers. Every alert also shows in Roster: a red banner on the admin's Dashboard, and the list under **More > Messages & alerts > Alerts**.
 
 If the WhatsApp key itself is broken, the alert can't go out on WhatsApp. It still shows in Roster.
 
 ### The template
 
-A message Roster starts needs an approved template. Roster can ask Meta for it: open **More > Alerts** and tap **Create template**. The status shows there (Pending, Approved or Rejected). Approval usually takes minutes, up to a day.
+A message Roster starts needs an approved template. Roster can ask Meta for it: open **More > Messages & alerts > Alerts** and tap **Create template**. The status shows there (Pending, Approved or Rejected). Approval usually takes minutes, up to a day.
 
 If **Create template** shows an error, make it by hand:
 
@@ -204,10 +204,10 @@ If **Create template** shows an error, make it by hand:
 
 4. Sample value for {{1}}: `saving failed 4 times in 15 minutes`
 5. No header, footer or buttons. Submit.
-6. In Roster, open **More > Alerts** and tap **Check status**.
+6. In Roster, open **More > Messages & alerts > Alerts** and tap **Check status**.
 
 Roster finds the WhatsApp Business Account from the token (`WA_TOKEN`). The token needs the `whatsapp_business_management` permission (step 2.6). If Roster says it can't find the account, add its ID as a **Secret** named `WA_WABA_ID` in Cloudflare (step 3). The ID is in https://business.facebook.com/settings/whatsapp-business-accounts/ next to the account's name.
 
 ### Who gets them
 
-In **More > Alerts**, under **Who gets them**, switch on each admin who should get alerts. An admin can be picked only if their Roster page has a WhatsApp or phone number that WhatsApp can use (the same rule as the reminders). Then tap **Send a test alert**.
+In **More > Messages & alerts > Alerts**, under **Who gets them**, switch on each admin who should get alerts. An admin can be picked only if their Roster page has a WhatsApp or phone number that WhatsApp can use (the same rule as the reminders). Then tap **Send a test alert**.
