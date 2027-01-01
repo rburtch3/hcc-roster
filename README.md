@@ -15,7 +15,7 @@ For how the app works today, what was changed and how to roll back, see `docs/HA
 
 Roster has its own sign-in page, `/signin` (`src/auth.js`): Google or an SMS code, through the church's
 Firebase project `hcc-follow-up-72300` (`HUB_PROJECT_ID`). After sign-in Roster sets its own signed cookie
-`roster_session` (14 days; `SESSION_SECRET` if set, else a key kept in the Durable Object).
+`roster_session` (365 days, renewed on use; `SESSION_SECRET` if set, else a key kept in the Durable Object).
 
 - **Admins**: a list of verified emails or phone numbers kept in Roster (More > App settings > Admins), starting with
   info@hyderabadchristiancenter.com.

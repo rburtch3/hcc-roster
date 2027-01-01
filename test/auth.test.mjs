@@ -81,7 +81,7 @@ test("sessions round-trip and reject tampering and expiry", async () => {
   assert.equal((await hub.readSession("s", v, 2000)).role, "member");
   assert.equal(await hub.readSession("other", v, 2000), null);
   assert.equal(await hub.readSession("s", v.replace(/^./, "x"), 2000), null);
-  assert.equal(await hub.readSession("s", v, 1000 + 15 * 864e5), null);
+  assert.equal(await hub.readSession("s", v, 1000 + (hub.SESSION_DAYS + 1) * 864e5), null);
 });
 
 async function signIn(s, claims, n) {
@@ -261,6 +261,20 @@ test("emergency contact: the linked volunteer saves their own", async () => {
   const r = await mod.handleEmergency(withCookie("/api/emergency", ana, { method: "PUT", body: JSON.stringify({ contact: { name: "Mum", phone: "1" } }) }), s, env);
   assert.equal(r.status, 200);
   assert.equal((await s.getItem("emergency")).Ana.name, "Mum");
+});
+
+test("stay signed in: opening Roster renews the session at most once a day, and never revives an ended one", async () => {
+  const s = mem(), DAY = 864e5, now = Date.now(), claims = { sub: "u-stay", name: "Stay", role: "member", phone: "+919848012345", email: "stay@x.org" };
+  const open = async (madeAt) => auth.handleMe(withCookie("/api/me", await hub.makeSession("test-secret", claims, madeAt)), env, s);
+  assert.equal((await open(now)).headers.get("set-cookie"), null);
+  const r = await open(now - 2 * DAY), sc = r.headers.get("set-cookie");
+  assert.match(sc, new RegExp("Max-Age=" + hub.SESSION_DAYS * 86400 + "$"));
+  const v = await hub.readSession("test-secret", /roster_session=([^;]*)/.exec(sc)[1]);
+  assert.ok(v.exp >= now + hub.SESSION_DAYS * DAY);
+  assert.deepEqual([v.sub, v.name, v.role, v.phone, v.email], [claims.sub, claims.name, claims.role, claims.phone, claims.email]);
+  const ended = await open(now - (hub.SESSION_DAYS + 1) * DAY);
+  assert.equal(ended.headers.get("set-cookie"), null);
+  assert.equal((await ended.json()).signedIn, false);
 });
 
 test("sign out clears the cookie", async () => {

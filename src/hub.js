@@ -8,7 +8,8 @@
 
 export const HUB_URL = "https://hub.hyderabadchristiancenter.com";
 export const SESSION_COOKIE = "roster_session";
-export const SESSION_DAYS = 14;
+/** How long a sign-in lasts without opening Roster. Each day of use starts it again (renewCookie), so people stay signed in. */
+export const SESSION_DAYS = 365;
 const JWKS_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 const SKEW_S = 5 * 60;
 
@@ -114,7 +115,7 @@ export async function readSession(secret, value, now = Date.now()) {
     const p = JSON.parse(new TextDecoder().decode(b64urlBytes(payload)));
     if (typeof p.exp !== "number" || p.exp <= now) return null;
     if (!["admin", "leader", "member"].includes(p.role) || typeof p.sub !== "string") return null;
-    return { sub: p.sub, name: String(p.name || ""), role: p.role, teams: Array.isArray(p.teams) ? p.teams.filter((t) => typeof t === "string") : [], phone: String(p.phone || ""), email: String(p.email || "") };
+    return { sub: p.sub, name: String(p.name || ""), role: p.role, teams: Array.isArray(p.teams) ? p.teams.filter((t) => typeof t === "string") : [], phone: String(p.phone || ""), email: String(p.email || ""), exp: p.exp };
   } catch { return null; }
 }
 export function cookieOf(request, name) {
@@ -128,6 +129,12 @@ export function sessionCookie(value, maxAgeS) {
 export async function sessionOf(request, env, store) {
   const v = cookieOf(request, SESSION_COOKIE);
   return v ? readSession(await sessionSecret(env, store), v) : null;
+}
+
+/** The set-cookie value that starts this session's days again, or "" when it was made or renewed in the last day. */
+export async function renewCookie(sess, env, store, now = Date.now()) {
+  if (!sess || sess.exp - now > (SESSION_DAYS - 1) * 864e5) return "";
+  return sessionCookie(await makeSession(await sessionSecret(env, store), sess, now), SESSION_DAYS * 86400);
 }
 
 /* ---------- who the session is in Roster ---------- */

@@ -8,7 +8,7 @@
 // - Everyone else signed in and linked to a Roster name is a volunteer.
 // - Who is who: a saved link (sign-in -> Roster name), else the one person whose saved phone or email
 //   matches the verified one. Anyone else asks for their name and an admin approves it.
-import { verifyHubToken, makeSession, sessionSecret, sessionCookie, sessionOf, rosterNameFor, saveHandoff, moveLink, SESSION_DAYS } from "./hub.js";
+import { verifyHubToken, makeSession, sessionSecret, sessionCookie, sessionOf, rosterNameFor, saveHandoff, moveLink, renewCookie, SESSION_DAYS } from "./hub.js";
 
 export const ADMIN_SEED = ["info@hyderabadchristiancenter.com"];
 const NONCE_RE = /^[0-9a-f]{32,64}$/;
@@ -90,7 +90,8 @@ export async function handleSignIn(request, env, store, fetchFn = fetch) {
 }
 
 /**
- * GET /api/me: { signedIn: false } or { signedIn, signedInAs, admin, name, how, asked }.
+ * GET /api/me: { signedIn: false } or { signedIn, signedInAs, admin, name, how, asked }. Roster asks this each time it
+ * opens, so it also renews the session cookie (once a day): someone who uses Roster is not signed out.
  * POST /api/me { name }: an admin links their own sign-in at once; anyone else asks, and an admin approves.
  */
 export async function handleMe(request, env, store) {
@@ -99,8 +100,8 @@ export async function handleMe(request, env, store) {
   const admin = isAdminSess(sess, await adminList(store));
   const reqs = (await store.getItem("accessReq")) || {};
   if (request.method === "GET") {
-    const who = await rosterNameFor(sess, store);
-    return json({ signedIn: true, signedInAs: sess.email || sess.phone || sess.name, admin, name: who.name, how: who.how, asked: (!who.name && reqs[sess.sub] && reqs[sess.sub].want) || "" });
+    const who = await rosterNameFor(sess, store), renewed = await renewCookie(sess, env, store);
+    return json({ signedIn: true, signedInAs: sess.email || sess.phone || sess.name, admin, name: who.name, how: who.how, asked: (!who.name && reqs[sess.sub] && reqs[sess.sub].want) || "" }, 200, renewed ? { "set-cookie": renewed } : {});
   }
   if (request.method === "POST") {
     let name = "", teams = [];

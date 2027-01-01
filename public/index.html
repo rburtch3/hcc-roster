@@ -2714,11 +2714,16 @@ render();
 
 /* ---------- HCC Hub sign-in (Nov 16): Google or phone through HCC Hub; roles from the Hub ---------- */
 var HUBME = null, HUB_OFF = false, HUB_URL = "https://hub.hyderabadchristiancenter.com";
-function loadMe(){
+function loadMe(n){ n = n || 0;
   return fetch("/api/me", { cache: "no-store", credentials: "same-origin" }).then(function(r){ return r.ok ? r.json() : null; })
     /* Nov 18: only a real answer changes who you are. A dropped connection or a server error used to read as signed
        out and threw a signed-in person onto the Sign in screen. */
-    .then(function(j){ if (j) HUBME = j.signedIn ? j : null; }, function(){ if (!HUBME) HUB_OFF = true; });
+    .then(function(j){ if (j) HUBME = j.signedIn ? j : null; return !!j; }, function(){ if (!HUBME && loaded) HUB_OFF = true; return false; })
+    /* Jan 1: while Roster is opening, no answer (the phone's connection not ready yet) was drawn as the Sign in screen
+       though the sign-in was still there. It asks again until it gets a real answer. */
+    .then(function(got){ if (got || loaded) return;
+      if (n >= 2 && !loadErr) { loadErr = "Couldn't check your sign-in. Trying again…"; render(); }
+      return new Promise(function(ok){ setTimeout(ok, Math.min(5000, 500 * Math.pow(2, n))); }).then(function(){ return loadMe(n + 1); }); });
 }
 function hubName(){ return HUBME && HUBME.name ? HUBME.name : ""; }
 /** After load: the Hub sign-in decides who this phone is. */
