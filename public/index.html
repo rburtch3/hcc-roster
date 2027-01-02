@@ -5424,12 +5424,13 @@ function mrAll(html){ var rows = mrRows(html);
   rows.contacts = mrName(rows.contacts, "Team", "Team Members &amp; Ministry Workers"); rows.svcRoles = mrName(rows.svcRoles, "Services and roles", "Teams &amp; Roles");
   rows.eventsAdmin = mrName(rows.eventsAdmin, "Events", "Event Banners");
   if (typeof sgLine === "function") rows.suggests = row("Suggested changes", sgLine(), "push", "suggests");
+  rows.gsheet = row("Google Sheet", "Fill in the roster in a sheet, then bring it in", "push", "gsheet");
   rows.serve = mrServe(); return rows; }
 /* ---------- more layout rule ---------- */
 /* HYD-237 (Dec 26), owner: "Simplify the admin screens. Too many sections. Make it simple and organize sections more
    logical." The admin's More had over 20 rows. It now has what is used every week, then four menus for setting things
    up, then your own rows. Nothing was removed, and every screen keeps its address. */
-var MORE_MAIN = ["contacts", "blockouts", "notes", "reports"], MORE_YOU = ["avail", "emerg", "calsync", "myReqs", "todosVol"];
+var MORE_MAIN = ["contacts", "blockouts", "notes", "reports", "gsheet"], MORE_YOU = ["avail", "emerg", "calsync", "myReqs", "todosVol"];
 var MORE_MENUS = [
   { s: "moreNew", t: "New people", sub: "Invites, requests, phone numbers", keys: ["invite", "accessReqs", "phonesAdd", "todosAdmin"] },
   { s: "moreServices", t: "Services", sub: "Roles, times, templates, checklists", keys: ["svcRoles", "svcTimes", "templates", "checklistsAdmin", "eventsAdmin"] },
@@ -6052,6 +6053,65 @@ A.rmLeader = function(d){ if (!isAdmin()) { toast("Ask an admin to change leader
   S.sheet = null; render.same = true; render(); };
 var baseTeamRolesLd = SCREENS.teamRoles;
 SCREENS.teamRoles = function(o){ var r = baseTeamRolesLd(o); if (r && r.body && o && !o.noLead && isAdmin()) r.body = ldBlock(o.id) + r.body; return r; }; /* noLead: the laptop shows it above the people */
+
+/* ---------- Google Sheet (Jan 3) ----------
+   Owner: "I want to be able to fill out a google sheet with the roster details and then have those pushed to the app".
+   More > Google Sheet, admins only (src/gsheet.js). Put the roster in the sheet, fill it in there, then Check the sheet:
+   Roster lists what was typed and brings in the picked ones with the Grid's own change (gridDo), so they are drafts
+   until Publish and nobody is told before that. */
+ADMIN_ONLY.gsheet = 1;
+var GS = null, GSC = null, GSP = {}, gsDoing = "", gsErr = "", gsIn = 0;
+function gsDraw(){ render.same = true; render(); }
+function gsLoad(){ if (GS || gsDoing === "load" || !isAdmin()) return; gsDoing = "load";
+  fetch("/api/gsheet", { cache: "no-store", credentials: "same-origin" }).then(function(r){ if (!r.ok) throw new Error("" + r.status); return r.json(); })
+    .then(function(j){ GS = j; gsDoing = ""; gsDraw(); }, function(){ GS = { error: true }; gsDoing = ""; gsDraw(); }); }
+function gsPost(op, body, done){ if (gsDoing) return; gsDoing = op; gsErr = ""; gsDraw();
+  postJ("/api/gsheet/" + op, body || {}).then(function(x){ gsDoing = ""; if (x.s === 200 && x.j && x.j.ok) done(x.j); else if (x.j && x.j.pending) S.sheet = { s: "gsFill", n: x.j.pending }; else gsErr = (x.j && x.j.error) || "That didn't work (error " + x.s + "). Try again."; gsDraw(); },
+    function(){ gsDoing = ""; gsErr = "Couldn't reach Roster. Try again."; gsDraw(); }); }
+function gsBtn(op, act, label, busy, cls){ return '<button class="btn' + (cls || "") + '" data-a="' + act + '"' + (gsDoing ? ' disabled' : '') + '>' + (gsDoing === op ? busy : label) + '</button>'; }
+function gsPicked(){ return GSC ? GSC.changes.filter(function(c){ return GSP[c.slot]; }) : []; }
+SCREENS.gsheet = function(){ gsLoad(); var head = header("Google Sheet"), b = "";
+  if (!GS) return { head: head, body: '<div class="empty">Loading…</div>' };
+  if (GS.error) return { head: head, body: '<div class="empty">Couldn\'t load this. <button class="btn sm sec" data-a="gsReload">Try again</button></div>' };
+  if (!GS.ready) return { head: head, body: '<div class="empty">Google Sheet isn\'t set up yet: Roster has no Google key.</div>' };
+  if (gsErr) b += '<div class="card" role="alert" style="margin-bottom:12px;background:var(--late-soft);color:var(--late);overflow-wrap:anywhere">' + esc(gsErr) + '</div>';
+  if (!GS.sheet) return { head: head, body: b + '<p class="small" style="margin:0 4px 12px">Fill in the roster in a Google Sheet, then bring it into Roster.</p>'
+    + '<div class="card"><div class="t">1. Open or make a sheet</div><p class="small" style="margin:4px 0 0"><a href="https://sheets.new" target="_blank" rel="noopener">Make a new Google Sheet</a>, or use one you have. Roster adds its own tabs and leaves your other tabs alone.</p></div>'
+    + '<div class="card mt"><div class="t">2. Share it with Roster</div><p class="small" style="margin:4px 0 8px">In the sheet, tap Share, paste this address and pick Editor.</p><div class="small" style="overflow-wrap:anywhere;color:var(--ink);font-weight:600">' + esc(GS.email) + '</div><div class="btns"><button class="btn sm sec" data-a="gsCopy">Copy address</button></div></div>'
+    + '<div class="card mt"><label class="t" for="gsUrl" style="display:block">3. Paste the sheet\'s link</label><input class="field" id="gsUrl" type="url" autocomplete="off" placeholder="https://docs.google.com/spreadsheets/…" style="margin-top:8px"><div class="btns">' + gsBtn("connect", "gsConnect", "Connect", "Connecting…") + '</div></div>' };
+  b += '<div class="card"><div class="t">' + esc(GS.sheet.title) + '</div><div class="small" style="margin-top:2px">' + (GS.sheet.filledAt ? "Roster last put in the sheet " + esc(bkWhen(GS.sheet.filledAt)) : "Connected. Now put the roster in it, so you can fill it in.") + '</div><div class="btns"><a class="btn sm sec" style="text-decoration:none" href="' + esc(GS.sheet.url) + '" target="_blank" rel="noopener">Open the sheet</a></div></div>';
+  if (GS.sheet.filledAt) {
+    b += '<div class="btns" style="margin:14px 0 4px">' + gsBtn("check", "gsCheck", "Check the sheet", "Checking…", GSC && GSC.changes.length ? " sec" : "") + '</div><p class="small" style="margin:0 4px 12px">Lists what you typed in the sheet. Nothing changes until you bring it in.</p>';
+    if (gsIn) b += '<div class="card" style="margin-bottom:12px"><div class="t">' + gsIn + (gsIn === 1 ? " change" : " changes") + ' brought in as drafts</div><p class="small" style="margin:4px 0 0">Volunteers are told when you publish. Publishing sends out every draft in Roster, not only these.</p><div class="btns"><button class="btn" data-a="sheet" data-s="gridPubAll">Review and publish</button></div></div>';
+    if (GSC) { var n = gsPicked().length, last = "";
+      if (!GSC.changes.length && !GSC.problems.length && !gsIn) b += '<div class="empty">No new names in the sheet.</div>';
+      if (GSC.changes.length) { b += '<div class="lbl">Typed in the sheet</div><div class="grp">' + GSC.changes.map(function(c){ var day = dShort(c.date) + " · " + gridSvcName(c.svc), sv = slot(c.slot), h = c.to && sv ? gridHint(c.to, sv)[0] : "";
+          var top = day !== last ? '<div class="row" style="min-height:0;padding:8px 14px;background:var(--track)"><div class="s" style="font-weight:600">' + esc(day) + '</div></div>' : ""; last = day;
+          return top + '<label class="row tap"><div class="m"><div class="t">' + esc(c.role) + ': ' + esc(c.to || "Open") + '</div><div class="s">' + esc(c.team + " · now " + (c.from || "open")) + '</div>'
+            + (c.conflict ? '<div class="s" style="color:var(--late)">Also changed in Roster since. Tick to use the sheet.</div>' : '') + (h ? '<div class="s" style="color:var(--late)">' + esc(h) + '</div>' : '')
+            + '</div><input type="checkbox" class="tog" data-a="gsPick" data-id="' + esc(c.slot) + '" aria-label="' + esc("Bring in " + c.role + ", " + day) + '"' + (GSP[c.slot] ? ' checked' : '') + '></label>'; }).join("") + '</div>'
+          + '<div class="btns mt"><button class="btn" data-a="gsBring"' + (n && !gsDoing ? '' : ' disabled') + '>Bring in ' + n + (n === 1 ? ' change' : ' changes') + '</button></div><p class="small" style="margin:4px 4px 0">They come in as drafts. Nobody is told until you publish.</p>'; }
+      if (GSC.problems.length) b += '<div class="lbl">Not brought in</div><div class="grp">' + GSC.problems.map(function(t){ return '<div class="row"><div class="m"><div class="s" style="color:var(--ink)">' + esc(t) + '</div></div></div>'; }).join("") + (GSC.more ? '<div class="row"><div class="s">and ' + GSC.more + ' more</div></div>' : '') + '</div>'; } }
+  b += '<div class="lbl">The sheet</div><div class="card"><p class="small" style="margin:0 0 4px">' + (GS.sheet.filledAt ? 'Changed something in Roster, or added dates? Put the roster in the sheet again so it is up to date before you fill it in.' : 'Roster adds a tab for each service, with every date coming up.') + '</p><div class="btns">' + gsBtn("fill", "gsFill", "Put the roster in the sheet", "Writing the sheet…", GS.sheet.filledAt ? " sec" : "") + '</div></div>'
+    + '<div class="btns mt"><button class="btn sm sec" data-a="sheet" data-s="gsOff"' + (gsDoing ? ' disabled' : '') + '>Use a different sheet</button></div>';
+  return { head: head, body: b }; };
+SHEETS.gsFill = function(o){ return '<h4>Write over the sheet?</h4><p class="s">' + (o.n === 1 ? "1 thing" : (o.n || "Some") + " things") + ' typed in the sheet ' + (o.n === 1 ? "isn't" : "aren't") + ' in Roster yet. Putting the roster in the sheet again replaces everything in Roster\'s tabs.</p><div class="btns"><button class="btn danger" data-a="gsFillGo">Write over it</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+SHEETS.gsOff = function(){ return '<h4>Use a different sheet?</h4><p class="s">Roster stops using this one. The sheet itself and the roster stay as they are.</p><div class="btns"><button class="btn" data-a="gsOffGo">Disconnect it</button><button class="btn sec" data-a="closeSheet">Cancel</button></div>'; };
+A.gsReload = function(){ GS = null; gsDraw(); };
+A.gsCopy = function(){ var no = function(){ toast("Press and hold the address to copy it."); gsDraw(); }; try { navigator.clipboard.writeText(GS.email).then(function(){ toast("Address copied."); gsDraw(); }, no); } catch (e) { no(); } };
+A.gsConnect = function(){ var u = ((document.getElementById("gsUrl") || {}).value || "").trim(); if (!u) { toast("Paste the sheet's link first."); gsDraw(); return; }
+  gsPost("connect", { url: u }, function(j){ GS = j; GSC = null; gsIn = 0; toast("Connected."); }); };
+A.gsCheck = function(){ gsIn = 0; gsPost("check", {}, function(j){ GSC = j; GSP = {}; j.changes.forEach(function(c){ if (!c.conflict) GSP[c.slot] = 1; }); }); };
+A.gsPick = function(d, el){ if (el.checked) GSP[d.id] = 1; else delete GSP[d.id]; gsDraw(); };
+/* a spot that changed in Roster after the check is left alone: check again to see it */
+A.gsBring = function(){ if (!isAdmin() || gsDoing) return; var l = gsPicked(), skip = 0, go = [];
+  l.forEach(function(c){ var x = slot(c.slot), now = x && x.person && x.status !== "declined" && x.status !== "open" ? x.person : ""; if (!x || now !== c.from) { skip++; return; } go.push([x, c.to || null]); });
+  gsIn = gridDo(go); GSC.changes = GSC.changes.filter(function(c){ return !GSP[c.slot]; }); GSP = {};
+  toast("Brought in " + gsIn + (gsIn === 1 ? " change." : " changes.") + (skip ? " " + skip + " changed in Roster just now, so check the sheet again." : "")); gsDraw(); };
+A.gsFill = function(){ gsPost("fill", {}, gsFilled); };
+A.gsFillGo = function(){ S.sheet = null; gsPost("fill", { force: true }, gsFilled); };
+function gsFilled(j){ GS = j; GSC = null; gsIn = 0; toast("The roster is in the sheet. Fill it in, then check the sheet here."); }
+A.gsOffGo = function(){ S.sheet = null; gsPost("disconnect", {}, function(j){ GS = j; GSC = null; gsIn = 0; }); };
 
 Promise.all([load(), loadMe()]).then(wideReady).then(function(){ hubApply(); loaded = true;
   if (JUST_SIGNED_IN) { var nx = takeNext(); history.replaceState(null, "", nx || location.pathname); if (!nx && isAdmin()) { S.view = "admin"; S.tab.admin = "dash"; S.stack = []; S.sheet = null; } }

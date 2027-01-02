@@ -12,7 +12,7 @@ function block(name, ctx = {}) {
   return ctx;
 }
 const plain = (x) => JSON.parse(JSON.stringify(x));
-const KEYS = ["grid", "contacts", "blockouts", "notes", "reports", "invite", "accessReqs", "phonesAdd", "todosAdmin", "svcRoles", "svcTimes", "templates",
+const KEYS = ["grid", "contacts", "blockouts", "notes", "reports", "gsheet", "invite", "accessReqs", "phonesAdd", "todosAdmin", "svcRoles", "svcTimes", "templates",
   "checklistsAdmin", "eventsAdmin", "waAdmin", "alerts", "notifSettings", "admins", "backups", "suggests", "serve", "avail", "emerg", "calsync", "myReqs", "todosVol", "signOut"];
 const more = (keys = KEYS) => plain(block("more layout rule").moreLayout(Object.fromEntries(keys.map((k) => [k, "<" + k + ">"]))));
 
@@ -23,7 +23,7 @@ test("More: every row is in exactly one place, so nothing is lost", () => {
 
 test("More: four menus and the everyday rows; a row nobody placed still shows", () => {
   const l = more([...KEYS, "brandNew"]);
-  assert.deepEqual(l.main, ["contacts", "blockouts", "notes", "reports"]);
+  assert.deepEqual(l.main, ["contacts", "blockouts", "notes", "reports", "gsheet"]);
   assert.deepEqual(l.menus.map((m) => m.t), ["New people", "Services", "Messages & alerts", "App settings"]);
   assert.deepEqual(l.rest, ["brandNew"]);
 });

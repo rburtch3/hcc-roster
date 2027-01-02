@@ -17,6 +17,7 @@ export { cleanInterests };
 import { handleSuggest, suggestRetry } from "./suggest.js";
 import { whoIs, handleSignIn, handleConfig, handleMe, handleAccess, handleAdmins, handleAuthProxy, leadTeamsOf } from "./auth.js";
 import { handleHubPeople, handleHubTeams } from "./hubpeople.js";
+import { handleGsheet } from "./gsheet.js";
 import { BACKUP_CRON, runBackup, restoreBackup, lastBackup, handleBackups } from "./backup.js";
 import { alertWatch, alertNote, alertOk, alertCheck, alertTest, handleAlerts } from "./alerts.js";
 import { waContinue, handleWaHook, handleWaAdmin, waHookApply, waCfgPatch, waLoadCfg, waRulePut, waTickRun, waRunMoment, waRetry, waTestSend, waClaim, waDone, waSeen, waQueueTest, bridgeAuth, waReach, istDate, addDays } from "./wa.js";
@@ -595,6 +596,11 @@ async function routeRequest(request, env) {
     if (url.pathname === "/api/alerts" || url.pathname.startsWith("/api/alerts/")) {
       const st = store(); if (!(await whoIs(request, st, env)).lead) return new Response("Admins only", { status: 403 });
       return handleAlerts(request, st, env);
+    }
+    // the roster from a Google Sheet (src/gsheet.js, admins only)
+    if (url.pathname === "/api/gsheet" || url.pathname.startsWith("/api/gsheet/")) {
+      const st = store(), w = await whoIs(request, st, env); if (!w.lead) return new Response("Admins only", { status: 403 });
+      return handleGsheet(request, env, st, url, { by: w.me });
     }
     // backups: list, back up now, download, restore (admins only)
     if (url.pathname === "/api/backups" || url.pathname.startsWith("/api/backups/")) {

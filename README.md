@@ -51,3 +51,10 @@ Error alerts (`src/alerts.js`) use the approved template `roster_alert`.
 
 `SESSION_SECRET`, `WA_TOKEN`, `WA_PHONE_ID`, `WA_WABA_ID`, `WA_APP_SECRET`, `WA_VERIFY_TOKEN`,
 `LINEAR_API_KEY`, `SEVENSHIFTS_TOKEN`. Never commit them.
+
+## Roster from a Google Sheet
+
+More > Google Sheet (admins, `src/gsheet.js`). One way, and only when an admin asks. "Put the roster in the sheet" writes a tab per
+service ("Roster Sun AM", ...) from today on and touches no other tab. "Check the sheet" lists what was typed since; the picked
+changes come in as drafts. It signs in to Google as `roster-app@hcc-roster-sheets.iam.gserviceaccount.com`, which has no project
+roles and opens only sheets shared with it. Its JSON key is the Cloudflare secret `GOOGLE_SHEETS_KEY`.
